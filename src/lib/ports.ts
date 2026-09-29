@@ -1,0 +1,51 @@
+/**
+ * Ports — the boundaries the rest of the system plugs into.
+ *
+ * PMP Maintainability NFR 5 requires separation between the predictive model,
+ * the dataset, and the frontend, so that any one can change without taking the
+ * others down. These interfaces are that separation: route handlers depend only
+ * on the interface, never on a concrete provider.
+ *
+ * No database or flight-data vendor is named in either baseline document, so
+ * both remain open decisions for the Architecture Documentation. Until then the
+ * in-memory adapters in `adapters/mock.ts` satisfy these ports.
+ */
+import type {
+  AccuracyResponse,
+  Flight,
+  FlightSearchRequest,
+  HistoryRequest,
+  HistoryResponse,
+  Prediction,
+} from "./contracts";
+
+/** Where flights come from — an external schedule/status provider. */
+export interface FlightRepository {
+  search(criteria: FlightSearchRequest): Promise<Flight[]>;
+  findById(flightId: string): Promise<Flight | null>;
+}
+
+/**
+ * The prediction service. The application deliberately does not know which
+ * model answers — PMP: "The application sends a request to the prediction
+ * endpoint and receives a result. It does not know which model gives the answer."
+ */
+export interface PredictionService {
+  predict(flight: Flight): Promise<Prediction>;
+}
+
+/** Historical analytics over the cultivated dataset (UC3). */
+export interface HistoryRepository {
+  aggregate(criteria: HistoryRequest): Promise<HistoryResponse>;
+}
+
+/**
+ * Prediction log (UC2 records, UC6 scores).
+ *
+ * UC2 requires every generated prediction to be recorded — accuracy tracking in
+ * UC6 has nothing to score otherwise. This is not optional bookkeeping.
+ */
+export interface PredictionLog {
+  record(prediction: Prediction): Promise<void>;
+  accuracy(): Promise<AccuracyResponse>;
+}

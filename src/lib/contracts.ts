@@ -1,0 +1,207 @@
+/**
+ * API contracts for the Predictive Analytics Application.
+ *
+ * SINGLE SOURCE OF TRUTH for every interface between frontend, backend and the
+ * prediction service. Both sides import from here. Changing a schema is a
+ * cross-team decision — announce it before merging.
+ *
+ * Why Zod: one definition satisfies three baseline requirements at once —
+ *   - Security NFR 4 ("validate user input at all time")
+ *   - the UC5 assistant's tool schemas (z.toJSONSchema)
+ *   - compile-time types for the frontend (z.infer)
+ */
+import { z } from "zod";
+
+/* ---------------------------------------------------------------- primitives */
+
+/** IATA airport code, e.g. DFW. */
+export const AirportCode = z
+  .string()
+  .regex(/^[A-Z]{3}$/, "Airport code must be 3 uppercase letters");
+
+/** e.g. AA1234 — 2-char airline designator plus 1-4 digits. */
+export const FlightNumber = z
+  .string()
+  .regex(/^[A-Z0-9]{2}\d{1,4}$/, "Flight number must look like AA1234");
+
+/** Calendar date, YYYY-MM-DD. */
+export const IsoDate = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Date must be YYYY-MM-DD");
+
+export const Probability = z.number().min(0).max(1);
+
+export const FlightStatus = z.enum([
+  "scheduled",
+  "departed",
+  "arrived",
+  "cancelled",
+  "diverted",
+]);
+
+/* ------------------------------------------------------------------- domain */
+
+export const Flight = z.object({
+  id: z.string(),
+  flightNumber: FlightNumber,
+  airline: z.string(),
+  origin: AirportCode,
+  destination: AirportCode,
+  scheduledDeparture: z.iso.datetime(),
+  scheduledArrival: z.iso.datetime(),
+  status: FlightStatus,
+});
+export type Flight = z.infer<typeof Flight>;
+
+/**
+ * UC4 — View Prediction Confidence and Factors.
+ *
+ * Both fields are OPTIONAL by requirement, not by oversight. When the backend
+ * cannot supply them the UI shows the bare prediction. Never synthesize them:
+ * UC5 explicitly forbids fabricating an explanation the services did not provide.
+ */
+export const PredictionExplanation = z.object({
+  confidence: Probability.optional(),
+  factors: z
+    .array(
+      z.object({
+        name: z.string(),
+        /** Signed contribution: positive pushes toward disruption. */
+        impact: z.number(),
+        description: z.string().optional(),
+      }),
+    )
+    .optional(),
+});
+export type PredictionExplanation = z.infer<typeof PredictionExplanation>;
+
+/** UC2 — the four predicted quantities. */
+export const Prediction = z.object({
+  predictionId: z.string(),
+  flightId: z.string(),
+  delayProbability: Probability,
+  /** Only present when a delay is predicted. */
+  expectedDelayMinutes: z.number().min(0).optional(),
+  cancellationProbability: Probability,
+  diversionProbability: Probability,
+  explanation: PredictionExplanation,
+  modelVersion: z.string(),
+  generatedAt: z.iso.datetime(),
+  /** True when served from cache during a connectivity failure (UC2 exception). */
+  cached: z.boolean().default(false),
+  /** Populated only when `cached` is true — the UI must show it. */
+  lastUpdated: z.iso.datetime().optional(),
+});
+export type Prediction = z.infer<typeof Prediction>;
+
+/* ------------------------------------------------------ UC1: search endpoint */
+
+/** At least one criterion required — an empty search is not a valid query. */
+export const FlightSearchRequest = z
+  .object({
+    flightNumber: FlightNumber.optional(),
+    origin: AirportCode.optional(),
+    destination: AirportCode.optional(),
+    date: IsoDate.optional(),
+  })
+  .refine((v) => Object.values(v).some(Boolean), {
+    message: "Provide a flight number, a route, or a date",
+  });
+export type FlightSearchRequest = z.infer<typeof FlightSearchRequest>;
+
+export const FlightSearchResponse = z.object({
+  flights: z.array(Flight),
+});
+export type FlightSearchResponse = z.infer<typeof FlightSearchResponse>;
+
+/* --------------------------------------------------- UC2: predict endpoint */
+
+export const PredictRequest = z.object({ flightId: z.string().min(1) });
+export type PredictRequest = z.infer<typeof PredictRequest>;
+
+/**
+ * UC2 exception: flight already departed. The system returns the actual status
+ * instead of a prediction, so the UI must handle a discriminated response.
+ */
+export const PredictResponse = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("prediction"), prediction: Prediction }),
+  z.object({
+    kind: z.literal("actual"),
+    flightId: z.string(),
+    status: FlightStatus,
+    actualDelayMinutes: z.number().optional(),
+  }),
+]);
+export type PredictResponse = z.infer<typeof PredictResponse>;
+
+/* --------------------------------------------------- UC3: history endpoint */
+
+export const HistoryRequest = z
+  .object({
+    flightNumber: FlightNumber.optional(),
+    origin: AirportCode.optional(),
+    destination: AirportCode.optional(),
+    airline: z.string().optional(),
+    from: IsoDate.optional(),
+    to: IsoDate.optional(),
+  })
+  .refine((v) => Object.values(v).some(Boolean), {
+    message: "Select at least one filter",
+  });
+export type HistoryRequest = z.infer<typeof HistoryRequest>;
+
+export const HistoryResponse = z.object({
+  sampleSize: z.number().int().min(0),
+  delayFrequency: Probability,
+  averageDelayMinutes: z.number().min(0),
+  cancellationFrequency: Probability,
+  diversionFrequency: Probability,
+  /** Ordered oldest → newest, for the trend chart. */
+  series: z.array(
+    z.object({
+      period: z.string(),
+      delayFrequency: Probability,
+      averageDelayMinutes: z.number().min(0),
+    }),
+  ),
+});
+export type HistoryResponse = z.infer<typeof HistoryResponse>;
+
+/* ----------------------------------------- UC6: accuracy (maintainer-facing) */
+
+export const AccuracyResponse = z.object({
+  evaluatedPredictions: z.number().int().min(0),
+  /** Unresolved outcomes awaiting the next data sync. */
+  pending: z.number().int().min(0),
+  /** Corrupted or mismatched records flagged for manual review. */
+  flaggedForReview: z.number().int().min(0),
+  delayErrorRate: Probability.optional(),
+  delayPrecision: Probability.optional(),
+  computedAt: z.iso.datetime(),
+});
+export type AccuracyResponse = z.infer<typeof AccuracyResponse>;
+
+/* --------------------------------------------------------------- API errors */
+
+export const ApiErrorCode = z.enum([
+  "VALIDATION_ERROR",
+  "FLIGHT_NOT_FOUND",
+  "NO_FLIGHTS_FOUND",
+  "UPSTREAM_UNAVAILABLE",
+  "PREDICTION_UNAVAILABLE",
+  "HISTORY_UNAVAILABLE",
+]);
+export type ApiErrorCode = z.infer<typeof ApiErrorCode>;
+
+/**
+ * Security NFR 4: error messages must not disclose system internals. Responses
+ * carry a stable code plus a user-safe message — never a stack trace or an
+ * upstream provider's raw error.
+ */
+export const ApiError = z.object({
+  error: z.object({
+    code: ApiErrorCode,
+    message: z.string(),
+  }),
+});
+export type ApiError = z.infer<typeof ApiError>;
