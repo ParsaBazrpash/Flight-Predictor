@@ -1,9 +1,6 @@
 /**
- * UC6 — Track Prediction Accuracy Over Time.
- *
- * Maintainer-facing, not an end-user surface. Access control is an open
- * decision for the Architecture Documentation; neither baseline document
- * specifies an authentication mechanism.
+ * Created the downstream call for the accuracy metrics.
+ * TODO: Update the exception handling if needed once the backend service is available.
  */
 import { NextResponse } from "next/server";
 import { upstreamFailure } from "@/lib/http";

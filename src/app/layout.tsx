@@ -4,7 +4,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "Flight Risk Predictor",
   description:
-    "Predicts flight delay, cancellation and diversion risk. SE 4485 Group 5 — RTX.",
+    "Predicts flight delay, cancellation and diversion risk.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

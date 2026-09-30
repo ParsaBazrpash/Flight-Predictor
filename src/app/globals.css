@@ -1,22 +1,8 @@
 @import "tailwindcss";
 
-/* ===========================================================================
-   Design tokens — Predictive Analytics Application, Group 5
-
-   Every color in the app comes from here. Components reference tokens by role
-   (--risk-critical, --series-delay), never raw hex, so light/dark and any
-   future rebrand change in one place.
-
-   The categorical series colors were validated with the data-viz palette
-   validator (all-pairs, both modes): CVD ΔE 9.2 light / 9.4 dark against an
-   ≥8 target, normal-vision ΔE 24.0 / 20.9 against a ≥15 floor.
-   Re-run the validator before adding or changing any series color.
-   =========================================================================== */
-
 :root {
   color-scheme: light;
-
-  /* --- surfaces & ink ------------------------------------------------- */
+  /* --- surfaces & ink  */
   --page:           #f9f9f7;  /* page plane */
   --surface:        #fcfcfb;  /* cards, panels, chart surface */
   --ink-primary:    #0b0b0b;
@@ -26,32 +12,20 @@
   --gridline:       #e1e0d9;
   --axis:           #c3c2b7;
 
-  /* --- risk severity (status palette — fixed, never themed) -----------
-     Drives the delay/cancellation/diversion risk bands. Reserved: these
-     four never double as series colors. Always paired with a visible
-     label — color alone never carries the severity. */
+/* Our prediction severity */
   --risk-low:       #0ca30c;
   --risk-moderate:  #fab219;
   --risk-elevated:  #ec835a;
   --risk-high:      #d03b3b;
-
-  /* --- categorical series (UC3 trends) -------------------------------
-     Fixed assignment by entity, never by rank — a filter that drops a
-     series must not repaint the others. Capped at three; a fourth
-     measure becomes its own chart, not a fourth hue. */
   --series-delay:        #2a78d6;  /* slot 1, blue */
   --series-cancellation: #eb6834;  /* slot 2, orange */
   --series-diversion:    #1baf7a;  /* slot 3, aqua */
-
-  /* --- sequential ramp (magnitude: heatmaps, intensity) ---------------
-     One hue, light → dark. Never a rainbow. */
   --seq-100: #cde2fb;
   --seq-250: #86b6ef;
   --seq-400: #3987e5;
   --seq-550: #1c5cab;
   --seq-700: #0d366b;
 
-  /* --- spacing & radii ------------------------------------------------ */
   --radius:       0.5rem;
   --radius-sm:    0.25rem;
 }

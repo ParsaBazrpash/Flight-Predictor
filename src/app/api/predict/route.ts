@@ -11,6 +11,7 @@ export async function POST(request: Request) {
   let flight;
   try {
     flight = await flights.findById(parsed.data.flightId);
+    // TODO: Consider adding caching or validation for the flight lookup if needed.
   } catch (cause) {
     return upstreamFailure(
       "predict.lookup",
@@ -24,8 +25,7 @@ export async function POST(request: Request) {
     return fail("FLIGHT_NOT_FOUND", "That flight could not be found.", 404);
   }
 
-  // UC2 exception: the flight has already departed, so report what actually
-  // happened rather than predicting a past event.
+  // TODO: Fix the flight status ENUM based on the backend service
   if (flight.status !== "scheduled") {
     return NextResponse.json({
       kind: "actual" as const,
@@ -36,10 +36,6 @@ export async function POST(request: Request) {
 
   try {
     const prediction = await predictions.predict(flight);
-
-    // UC2 requires the prediction to be recorded for UC6 accuracy tracking.
-    // A logging failure must not deny the user their result, so it is awaited
-    // but non-fatal.
     try {
       await predictionLog.record(prediction);
     } catch (cause) {

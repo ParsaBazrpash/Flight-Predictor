@@ -1,4 +1,4 @@
-/** UC1 — Flight Search & Selection. */
+/** Flight Search & Selection. */
 import { NextResponse } from "next/server";
 import { FlightSearchRequest } from "@/lib/contracts";
 import { parseBody, upstreamFailure } from "@/lib/http";
@@ -10,8 +10,9 @@ export async function POST(request: Request) {
 
   try {
     const results = await flights.search(parsed.data);
-    // UC1 exception: no matches is a normal outcome, not an error. The client
-    // renders the "No Flights Found" screen from an empty array.
+    // Current behavior is serving the searched flights as they are
+    // and if there are no flights available then it would return an empty array. NOT an error
+    // TODO: Confirm the behavior (if backend serves 404 not 200 then it needs different handling)
     return NextResponse.json({ flights: results });
   } catch (cause) {
     return upstreamFailure(
