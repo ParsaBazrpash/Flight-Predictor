@@ -3,11 +3,9 @@
 /**
  * UC1 (Flight Search & Selection) + UC2 (Calculate Delay Probability)
  * + UC4 (View Prediction Confidence and Factors).
- *
- * Deliberately plain: this is the working skeleton the team designs on top of,
- * not a finished interface.
  */
-import { useState } from "react";
+import { Plane, PlaneLanding, PlaneTakeoff, Search } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type {
   Flight,
   FlightSearchResponse,
@@ -25,13 +23,18 @@ export default function Home() {
   const [phase, setPhase] = useState<Phase>("idle");
   const [results, setResults] = useState<Flight[]>([]);
   const [selected, setSelected] = useState<PredictResponse | null>(null);
+  const [predictingId, setPredictingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const requestId = useRef(0);
+  const summaryRef = useRef<HTMLDivElement>(null);
 
-  async function search(event: React.FormEvent) {
+  async function search(event: FormEvent) {
     event.preventDefault();
+    const id = ++requestId.current;
     setPhase("loading");
     setError(null);
     setSelected(null);
+    setPredictingId(null);
 
     const body = {
       ...(flightNumber ? { flightNumber: flightNumber.toUpperCase() } : {}),
@@ -45,6 +48,7 @@ export default function Home() {
       body: JSON.stringify(body),
     });
     const json = await res.json();
+    if (id !== requestId.current) return;
 
     if (!res.ok) {
       setError(json.error?.message ?? "Search failed.");
@@ -56,13 +60,18 @@ export default function Home() {
   }
 
   async function predict(flightId: string) {
+    const id = ++requestId.current;
     setError(null);
+    setPredictingId(flightId);
     const res = await fetch("/api/predict", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ flightId }),
     });
     const json = await res.json();
+    if (id !== requestId.current) return;
+
+    setPredictingId(null);
     if (!res.ok) {
       setError(json.error?.message ?? "Prediction failed.");
       return;
@@ -70,186 +79,437 @@ export default function Home() {
     setSelected(json as PredictResponse);
   }
 
+  const activeId = selected
+    ? selected.kind === "prediction"
+      ? selected.prediction.flightId
+      : selected.flightId
+    : null;
+  const activeFlight = results.find((flight) => flight.id === activeId) ?? null;
+  const pendingFlight = results.find((flight) => flight.id === predictingId) ?? null;
+
+  useEffect(() => {
+    if (!selected && !predictingId) return;
+    summaryRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [selected, predictingId]);
+
   return (
-    <main className="mx-auto max-w-2xl px-4 py-10">
-      <h1 className="text-2xl font-semibold">Flight Risk Predictor</h1>
-      <p className="mt-1 text-sm text-ink-muted">
-        Group 5 · RTX Predictive Analytics Application
-      </p>
-
-      <form onSubmit={search} className="mt-8 space-y-3">
-        <div className="grid grid-cols-3 gap-3">
-          <Field label="Flight no." value={flightNumber} onChange={setFlightNumber} placeholder="AA1234" />
-          <Field label="From" value={origin} onChange={setOrigin} placeholder="DFW" />
-          <Field label="To" value={destination} onChange={setDestination} placeholder="ORD" />
+    <div className="flex min-h-full flex-1 flex-col">
+      <header className="bg-accent text-accent-ink">
+        <div className="mx-auto flex h-16 w-full max-w-5xl items-center gap-3 px-4 sm:px-6">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-[--radius-sm] bg-accent-badge text-accent-ink">
+            <Plane className="size-4" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <h1 className="truncate text-[15px] font-semibold leading-tight tracking-tight">
+              Flight Risk Predictor
+            </h1>
+            <p className="truncate text-xs text-accent-ink/75">
+              RTX Predictive Analytics - Group 5
+            </p>
+          </div>
         </div>
-        <button
-          type="submit"
-          disabled={phase === "loading"}
-          className="rounded-[--radius-sm] bg-ink-primary px-4 py-2 text-sm text-surface disabled:opacity-50"
+      </header>
+
+      <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6 sm:py-10">
+        <form
+          onSubmit={search}
+          className="rounded-[--radius] border border-border-hairline bg-surface p-6 shadow-card sm:p-8"
         >
-          {phase === "loading" ? "Searching…" : "Search"}
-        </button>
-      </form>
+          <div className="max-w-xl">
+            <h2 className="text-lg font-semibold tracking-tight">Search flights</h2>
+            <p className="mt-1 text-sm text-ink-secondary">
+              Look up a flight by number, origin, or destination.
+            </p>
+          </div>
 
-      {error && (
-        <p role="alert" className="mt-6 rounded-[--radius-sm] border p-3 text-sm" style={{ borderColor: "var(--risk-high)", color: "var(--risk-high)" }}>
-          {error}
-        </p>
-      )}
+          <div className="mt-6 grid gap-4 sm:grid-cols-3">
+            <Field
+              id="flight-number"
+              label="Flight number"
+              value={flightNumber}
+              onChange={setFlightNumber}
+              placeholder="AA1234"
+              icon={<Plane className="size-4" aria-hidden="true" />}
+              autoComplete="off"
+            />
+            <Field
+              id="origin"
+              label="From"
+              value={origin}
+              onChange={setOrigin}
+              placeholder="DFW"
+              icon={<PlaneTakeoff className="size-4" aria-hidden="true" />}
+              autoComplete="off"
+            />
+            <Field
+              id="destination"
+              label="To"
+              value={destination}
+              onChange={setDestination}
+              placeholder="ORD"
+              icon={<PlaneLanding className="size-4" aria-hidden="true" />}
+              autoComplete="off"
+            />
+          </div>
 
-      {/* UC1 exception: no matching flights. */}
-      {phase === "done" && results.length === 0 && !error && (
-        <p className="mt-6 text-sm text-ink-muted">No flights found.</p>
-      )}
+          <button
+            type="submit"
+            disabled={phase === "loading"}
+            className="mt-6 inline-flex h-10 w-full items-center justify-center gap-2 rounded-[--radius-sm] bg-accent px-4 text-sm font-medium text-accent-ink transition-colors hover:brightness-110 disabled:opacity-50 sm:w-auto"
+          >
+            <Search className="size-4" aria-hidden="true" />
+            {phase === "loading" ? "Searching…" : "Search Flight"}
+          </button>
+        </form>
 
-      {results.length > 0 && (
-        <ul className="mt-6 divide-y divide-[--border]">
-          {results.map((f) => (
-            <li key={f.id} className="flex items-center justify-between py-3">
-              <div>
-                <p className="font-medium">
-                  {f.flightNumber} · {f.origin} → {f.destination}
-                </p>
-                <p className="text-sm text-ink-muted">
-                  {f.airline} · {new Date(f.scheduledDeparture).toLocaleString()}
-                </p>
-              </div>
-              <button
-                onClick={() => predict(f.id)}
-                className="rounded-[--radius-sm] border border-border-hairline px-3 py-1.5 text-sm hover:bg-surface"
-              >
-                Predict
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
+        {error && (
+          <p
+            role="alert"
+            className="mt-6 flex items-start gap-3 rounded-[--radius] border border-border-hairline bg-surface p-4 text-sm shadow-card"
+          >
+            <span
+              aria-hidden="true"
+              className="mt-1.5 size-2 shrink-0 rounded-full"
+              style={{ background: "var(--risk-high)" }}
+            />
+            <span>{error}</span>
+          </p>
+        )}
 
-      {selected && <Result result={selected} />}
-    </main>
+        {/* UC1 exception: no matching flights. */}
+        {phase === "done" && results.length === 0 && !error && (
+          <section className="mt-6 rounded-[--radius] border border-border-hairline bg-surface px-6 py-10 text-center shadow-card">
+            <h2 className="text-base font-semibold">No Flights Found</h2>
+            <p className="mt-1 text-sm text-ink-secondary">
+              Try another flight number or route.
+            </p>
+          </section>
+        )}
+
+        {results.length > 0 && (
+          <section className="mt-6 overflow-hidden rounded-[--radius] border border-border-hairline bg-surface shadow-card">
+            <div className="flex items-baseline justify-between border-b border-border-hairline px-5 py-3">
+              <h2 className="text-sm font-semibold">Matching flights</h2>
+              <p className="text-xs tabular-nums text-ink-muted">{results.length}</p>
+            </div>
+            <ul className="divide-y divide-[--border]">
+              {results.map((flight) => {
+                const isActive = flight.id === activeId;
+                const isPending = flight.id === predictingId;
+                return (
+                  <li
+                    key={flight.id}
+                    className={`flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between ${
+                      isActive ? "bg-accent-soft" : ""
+                    }`}
+                    style={
+                      isActive
+                        ? { boxShadow: "inset 3px 0 0 var(--accent-badge)" }
+                        : undefined
+                    }
+                  >
+                    <div className="min-w-0">
+                      <p className="font-medium tracking-tight">
+                        {flight.flightNumber}
+                        <span className="text-ink-muted"> · </span>
+                        {flight.origin}
+                        <span className="text-ink-muted"> → </span>
+                        {flight.destination}
+                      </p>
+                      <p className="mt-0.5 text-sm text-ink-secondary">
+                        {flight.airline}
+                        <span className="text-ink-muted"> · </span>
+                        {formatWhen(flight.scheduledDeparture)}
+                        <span className="text-ink-muted"> · </span>
+                        {labelStatus(flight.status)}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => predict(flight.id)}
+                      disabled={predictingId !== null}
+                      aria-pressed={isActive}
+                      className={
+                        isActive
+                          ? "inline-flex h-9 min-w-28 shrink-0 items-center justify-center rounded-[--radius-sm] border border-border-hairline bg-surface px-4 text-sm font-medium text-ink-secondary disabled:opacity-50"
+                          : "inline-flex h-10 min-w-28 shrink-0 items-center justify-center rounded-[--radius-sm] bg-accent px-4 text-sm font-medium text-accent-ink transition-colors hover:brightness-110 disabled:opacity-50"
+                      }
+                    >
+                      {isPending ? "Predicting…" : isActive ? "Predicted" : "Predict"}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        )}
+
+        {(selected || predictingId) && (
+          <div ref={summaryRef}>
+            {predictingId ? (
+              <PendingSummary flight={pendingFlight} />
+            ) : (
+              selected && <RiskSummary result={selected} flight={activeFlight} />
+            )}
+          </div>
+        )}
+      </main>
+    </div>
   );
 }
 
 function Field({
+  id,
   label,
   value,
   onChange,
   placeholder,
+  icon,
+  autoComplete,
 }: {
+  id: string;
   label: string;
   value: string;
   onChange: (v: string) => void;
   placeholder: string;
+  icon: ReactNode;
+  autoComplete: string;
 }) {
   return (
-    <label className="block text-sm">
-      <span className="text-ink-secondary">{label}</span>
-      <input
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder}
-        className="mt-1 w-full rounded-[--radius-sm] border border-border-hairline bg-surface px-2 py-1.5"
-      />
-    </label>
+    <div>
+      <label htmlFor={id} className="text-sm font-medium text-ink-secondary">
+        {label}
+      </label>
+      <div className="relative mt-1.5">
+        <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-ink-muted">
+          {icon}
+        </span>
+        <input
+          id={id}
+          value={value}
+          onChange={(e) => onChange(e.target.value.toUpperCase())}
+          placeholder={placeholder}
+          autoComplete={autoComplete}
+          autoCapitalize="characters"
+          spellCheck={false}
+          className="h-11 w-full rounded-[--radius-sm] border border-border-hairline bg-field pr-3 pl-10 text-sm text-ink-primary placeholder:text-ink-muted"
+        />
+      </div>
+    </div>
   );
 }
 
-function Result({ result }: { result: PredictResponse }) {
-  // UC2 exception: already-departed flights show actual status, not a prediction.
-  if (result.kind === "actual") {
+function PendingSummary({ flight }: { flight: Flight | null }) {
+  return (
+    <section className="mt-6 rounded-[--radius] border border-border-hairline bg-surface p-6 shadow-card">
+      <h2 className="text-sm font-semibold">Delay probability</h2>
+      <p className="mt-1 text-sm text-ink-secondary">
+        {flight
+          ? `${flight.flightNumber} · ${flight.origin} → ${flight.destination}`
+          : "Calculating delay probability."}
+      </p>
+      <p className="mt-6 text-sm text-ink-muted">Calculating…</p>
+    </section>
+  );
+}
+
+function RiskSummary({
+  result,
+  flight,
+}: {
+  result: PredictResponse | null;
+  flight: Flight | null;
+}) {
+  if (result?.kind === "actual") {
     return (
-      <section className="mt-8 rounded-[--radius] border border-border-hairline bg-surface p-4">
-        <h2 className="font-medium">Actual status</h2>
+      <section className="mt-8 rounded-[--radius] border border-border-hairline bg-surface p-6 shadow-card">
+        <h2 className="text-base font-semibold tracking-tight">Actual status</h2>
         <p className="mt-1 text-sm text-ink-secondary">
-          This flight has already departed. Status: {result.status}.
+          {flight
+            ? `${flight.flightNumber} · ${flight.origin} → ${flight.destination}`
+            : "This flight"}{" "}
+          has already departed.
+        </p>
+        <p className="mt-5 text-3xl font-semibold tracking-tight">
+          {labelStatus(result.status)}
         </p>
       </section>
     );
   }
 
-  const p = result.prediction;
+  const prediction = result?.kind === "prediction" ? result.prediction : null;
+  const factors = prediction?.explanation.factors ?? [];
+  const confidence = prediction?.explanation.confidence;
+  const hasExplanation =
+    confidence !== undefined || factors.length > 0;
 
   return (
-    <section className="mt-8 rounded-[--radius] border border-border-hairline bg-surface p-4">
-      <h2 className="font-medium">Prediction</h2>
-
-      {/* UC2 exception: offline path serves a cached result and must date it. */}
-      {p.cached && p.lastUpdated && (
-        <p className="mt-1 text-xs text-ink-muted">
-          Cached · last updated {new Date(p.lastUpdated).toLocaleString()}
+    <section className="mt-6 overflow-hidden rounded-[--radius] border border-border-hairline bg-surface shadow-card">
+      {prediction?.cached && prediction.lastUpdated && (
+        <p className="border-b border-border-hairline px-6 py-3 text-sm text-ink-secondary">
+          Cached result · last updated{" "}
+          {new Date(prediction.lastUpdated).toLocaleString()}
         </p>
       )}
 
-      <div className="mt-4 space-y-3">
-        <RiskRow label="Delay" probability={p.delayProbability} />
-        {p.expectedDelayMinutes !== undefined && (
-          <p className="text-sm text-ink-secondary">
-            Expected delay:{" "}
-            <span className="font-medium tabular-nums text-ink-primary">
-              {p.expectedDelayMinutes} min
-            </span>
+      <div className="grid lg:grid-cols-[minmax(16rem,22rem)_1fr]">
+        <div className="border-b border-border-hairline p-6 lg:border-r lg:border-b-0">
+          <h2 className="text-sm font-semibold">Delay probability</h2>
+          <p className="mt-1 text-sm text-ink-secondary">
+            {flight
+              ? `${flight.flightNumber} · ${flight.origin} → ${flight.destination}`
+              : "Select a flight to calculate it."}
           </p>
-        )}
-        <RiskRow label="Cancellation" probability={p.cancellationProbability} />
-        <RiskRow label="Diversion" probability={p.diversionProbability} />
+          <div className="mt-6">
+            {prediction ? (
+              <RiskValue probability={prediction.delayProbability} />
+            ) : (
+              <EmptyValue />
+            )}
+          </div>
+        </div>
+
+        <div className="p-6">
+          {prediction ? (
+            hasExplanation ? (
+              <Explanation confidence={confidence} factors={factors} />
+            ) : (
+              <p className="text-sm text-ink-secondary">
+                The model returned a delay probability without a confidence score
+                or contributing factors.
+              </p>
+            )
+          ) : (
+            <div>
+              <h3 className="text-sm font-semibold">Explanation</h3>
+              <p className="mt-2 max-w-md text-sm text-ink-secondary">
+                Confidence and contributing factors appear here when the model
+                provides them.
+              </p>
+            </div>
+          )}
+        </div>
       </div>
 
-      {/* UC4: confidence and factors are optional. When the backend omits them
-          the prediction still renders — nothing here is ever invented. */}
-      {p.explanation.confidence !== undefined && (
-        <p className="mt-5 text-sm text-ink-secondary">
-          Confidence: {formatPercent(p.explanation.confidence)}
+      {prediction && (
+        <p className="border-t border-border-hairline px-6 py-3 text-xs text-ink-muted">
+          Model {prediction.modelVersion} · generated{" "}
+          {new Date(prediction.generatedAt).toLocaleString()}
         </p>
       )}
-      {p.explanation.factors && p.explanation.factors.length > 0 && (
-        <ul className="mt-2 space-y-1 text-sm text-ink-secondary">
-          {p.explanation.factors.map((f) => (
-            <li key={f.name} className="flex justify-between gap-4">
-              <span>{f.name}</span>
-              <span className="tabular-nums">
-                {f.impact >= 0 ? "+" : ""}
-                {f.impact.toFixed(2)}
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      <p className="mt-5 text-xs text-ink-muted">
-        Model {p.modelVersion} · generated{" "}
-        {new Date(p.generatedAt).toLocaleString()}
-      </p>
     </section>
   );
 }
 
-/**
- * One risk measure. The severity swatch is always accompanied by its text label
- * and the percentage — color never carries the meaning on its own.
- */
-function RiskRow({
-  label,
-  probability,
+function Explanation({
+  confidence,
+  factors,
 }: {
-  label: string;
-  probability: number;
+  confidence: number | undefined;
+  factors: { name: string; impact: number }[];
 }) {
+  return (
+    <div>
+      <div className="flex flex-wrap items-baseline justify-between gap-3">
+        <h3 className="text-sm font-semibold">
+          {factors.length > 0 ? "Contributing factors" : "Confidence"}
+        </h3>
+        {confidence !== undefined && factors.length > 0 && (
+          <p className="text-sm text-ink-secondary">
+            Confidence{" "}
+            <span className="font-semibold tabular-nums text-ink-primary">
+              {formatPercent(confidence)}
+            </span>
+          </p>
+        )}
+      </div>
+
+      {confidence !== undefined && factors.length === 0 && (
+        <p className="mt-4 text-3xl font-semibold tracking-tight tabular-nums">
+          {formatPercent(confidence)}
+        </p>
+      )}
+
+      {factors.length > 0 && (
+        <>
+          <p className="mt-1 text-xs text-ink-muted">
+            Positive values increase delay risk.
+          </p>
+          <ul className="mt-4 divide-y divide-[--border]">
+            {factors.map((factor) => (
+              <li
+                key={factor.name}
+                className="flex items-baseline justify-between gap-4 py-2.5 text-sm"
+              >
+                <span className="text-ink-secondary">{factor.name}</span>
+                <span className="tabular-nums text-ink-primary">
+                  {factor.impact >= 0 ? "+" : ""}
+                  {factor.impact.toFixed(2)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}
+
+function EmptyValue() {
+  return (
+    <div>
+      <p className="text-5xl font-semibold tracking-tight text-ink-muted">—</p>
+      <p className="mt-3 text-sm text-ink-muted">Awaiting a flight</p>
+      <div className="mt-5 h-1.5 rounded-full bg-field" aria-hidden="true" />
+    </div>
+  );
+}
+
+/**
+ * Severity swatch is always accompanied by its text label and the percentage.
+ * Color never carries the meaning on its own.
+ */
+function RiskValue({ probability }: { probability: number }) {
   const band = riskBand(probability);
   return (
-    <div className="flex items-center justify-between gap-4 text-sm">
-      <span className="text-ink-secondary">{label}</span>
-      <span className="flex items-center gap-2">
+    <div>
+      <p className="text-6xl font-bold tracking-tight tabular-nums">
+        {formatPercent(probability)}
+      </p>
+      <p className="mt-3 flex items-center gap-2 text-sm text-ink-secondary">
         <span
           aria-hidden="true"
           className="size-2.5 rounded-full"
           style={{ background: `var(${band.cssVar})` }}
         />
-        <span className="text-ink-secondary">{band.label}</span>
-        <span className="w-10 text-right font-medium tabular-nums">
-          {formatPercent(probability)}
-        </span>
-      </span>
+        {band.label}
+      </p>
+      <div
+        className="mt-5 h-2 overflow-hidden rounded-full"
+        style={{ background: "var(--gridline)" }}
+        aria-hidden="true"
+      >
+        <div
+          className="h-full rounded-full"
+          style={{
+            width: formatPercent(probability),
+            background: `var(${band.cssVar})`,
+          }}
+        />
+      </div>
     </div>
   );
+}
+
+function formatWhen(iso: string) {
+  return new Date(iso).toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
+}
+
+function labelStatus(status: string) {
+  return status.charAt(0).toUpperCase() + status.slice(1);
 }

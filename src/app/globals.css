@@ -3,14 +3,22 @@
 :root {
   color-scheme: light;
   /* --- surfaces & ink  */
-  --page:           #f9f9f7;  /* page plane */
+  --page:           #f5f5f3;  /* page plane */
   --surface:        #fcfcfb;  /* cards, panels, chart surface */
+  --field:          #f4f4f1;  /* inputs, inset rows */
   --ink-primary:    #0b0b0b;
   --ink-secondary:  #52514e;
   --ink-muted:      #898781;  /* axis ticks, captions, timestamps */
   --border:         rgba(11, 11, 11, 0.10);
   --gridline:       #e1e0d9;
   --axis:           #c3c2b7;
+
+  /* Forest green primary. White label clears 4.5:1 on this fill. */
+  --accent:         #304443;
+  --accent-ink:     #ffffff;
+  --accent-badge:   #48735f;  /* header mark, selected-row stripe */
+  --accent-soft:    #f0f5f1;  /* selected flight row */
+  --shadow:         0 1px 2px rgba(11, 11, 11, 0.04), 0 8px 24px rgba(11, 11, 11, 0.05);
 
 /* Our prediction severity */
   --risk-low:       #0ca30c;
@@ -26,22 +34,29 @@
   --seq-550: #1c5cab;
   --seq-700: #0d366b;
 
-  --radius:       0.5rem;
-  --radius-sm:    0.25rem;
+  --radius:       0.75rem;
+  --radius-sm:    0.5rem;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
 
-    --page:           #0d0d0d;
-    --surface:        #1a1a19;
+    /* Navy / charcoal dashboard surfaces. */
+    --page:           #0c1222;
+    --surface:        #161f33;
+    --field:          #101827;
     --ink-primary:    #ffffff;
-    --ink-secondary:  #c3c2b7;
-    --ink-muted:      #898781;
+    --ink-secondary:  #c5ceda;
+    --ink-muted:      #8b97a8;
     --border:         rgba(255, 255, 255, 0.10);
-    --gridline:       #2c2c2a;
-    --axis:           #383835;
+    --gridline:       #243044;
+    --axis:           #3a4a60;
+    --accent:         #3d6a56;
+    --accent-ink:     #ffffff;
+    --accent-badge:   #5d9478;
+    --accent-soft:    rgba(93, 148, 120, 0.16);
+    --shadow:         0 1px 2px rgba(0, 0, 0, 0.28), 0 12px 32px rgba(0, 0, 0, 0.32);
 
     /* Status steps are mode-invariant — all four clear 3:1 on the dark surface. */
 
@@ -55,14 +70,20 @@
 /* Explicit theme toggle wins over the OS setting, both directions. */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --page:           #0d0d0d;
-  --surface:        #1a1a19;
+  --page:           #0c1222;
+  --surface:        #161f33;
+  --field:          #101827;
   --ink-primary:    #ffffff;
-  --ink-secondary:  #c3c2b7;
-  --ink-muted:      #898781;
+  --ink-secondary:  #c5ceda;
+  --ink-muted:      #8b97a8;
   --border:         rgba(255, 255, 255, 0.10);
-  --gridline:       #2c2c2a;
-  --axis:           #383835;
+  --gridline:       #243044;
+  --axis:           #3a4a60;
+  --accent:         #3d6a56;
+  --accent-ink:     #ffffff;
+  --accent-badge:   #5d9478;
+  --accent-soft:    rgba(93, 148, 120, 0.16);
+  --shadow:         0 1px 2px rgba(0, 0, 0, 0.28), 0 12px 32px rgba(0, 0, 0, 0.32);
   --series-delay:        #3987e5;
   --series-cancellation: #d95926;
   --series-diversion:    #199e70;
@@ -72,10 +93,15 @@
 @theme inline {
   --color-page:             var(--page);
   --color-surface:          var(--surface);
+  --color-field:            var(--field);
   --color-ink-primary:      var(--ink-primary);
   --color-ink-secondary:    var(--ink-secondary);
   --color-ink-muted:        var(--ink-muted);
   --color-border-hairline:  var(--border);
+  --color-accent:           var(--accent);
+  --color-accent-ink:       var(--accent-ink);
+  --color-accent-badge:     var(--accent-badge);
+  --color-accent-soft:      var(--accent-soft);
   --color-risk-low:         var(--risk-low);
   --color-risk-moderate:    var(--risk-moderate);
   --color-risk-elevated:    var(--risk-elevated);
@@ -83,6 +109,7 @@
   --color-series-delay:        var(--series-delay);
   --color-series-cancellation: var(--series-cancellation);
   --color-series-diversion:    var(--series-diversion);
+  --shadow-card:            var(--shadow);
 }
 
 body {
