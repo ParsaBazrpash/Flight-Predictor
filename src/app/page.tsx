@@ -4,7 +4,7 @@
  * UC1 (Flight Search & Selection) + UC2 (Calculate Delay Probability)
  * + UC4 (View Prediction Confidence and Factors).
  */
-import { Plane, PlaneLanding, PlaneTakeoff, Search } from "lucide-react";
+import { CalendarDays, Plane, PlaneLanding, PlaneTakeoff, Search } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type {
   Flight,
@@ -19,6 +19,7 @@ export default function Home() {
   const [flightNumber, setFlightNumber] = useState("");
   const [origin, setOrigin] = useState("");
   const [destination, setDestination] = useState("");
+  const [date, setDate] = useState("");
 
   const [phase, setPhase] = useState<Phase>("idle");
   const [results, setResults] = useState<Flight[]>([]);
@@ -40,6 +41,7 @@ export default function Home() {
       ...(flightNumber ? { flightNumber: flightNumber.toUpperCase() } : {}),
       ...(origin ? { origin: origin.toUpperCase() } : {}),
       ...(destination ? { destination: destination.toUpperCase() } : {}),
+      ...(date ? { date } : {}),
     };
 
     const res = await fetch("/api/flights/search", {
@@ -118,11 +120,11 @@ export default function Home() {
           <div className="max-w-xl">
             <h2 className="text-lg font-semibold tracking-tight">Search flights</h2>
             <p className="mt-1 text-sm text-ink-secondary">
-              Look up a flight by number, origin, or destination.
+              Look up a flight by number, origin, or destination. Leave the date empty for today.
             </p>
           </div>
 
-          <div className="mt-6 grid gap-4 sm:grid-cols-3">
+          <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <Field
               id="flight-number"
               label="Flight number"
@@ -148,6 +150,16 @@ export default function Home() {
               onChange={setDestination}
               placeholder="ORD"
               icon={<PlaneLanding className="size-4" aria-hidden="true" />}
+              autoComplete="off"
+            />
+            <Field
+              id="date"
+              label="Date"
+              type="date"
+              value={date}
+              onChange={setDate}
+              placeholder=""
+              icon={<CalendarDays className="size-4" aria-hidden="true" />}
               autoComplete="off"
             />
           </div>
@@ -266,9 +278,11 @@ function Field({
   placeholder,
   icon,
   autoComplete,
+  type = "text",
 }: {
   id: string;
   label: string;
+  type?: "text" | "date";
   value: string;
   onChange: (v: string) => void;
   placeholder: string;
@@ -286,6 +300,7 @@ function Field({
         </span>
         <input
           id={id}
+          type={type}
           value={value}
           onChange={(e) => onChange(e.target.value.toUpperCase())}
           placeholder={placeholder}

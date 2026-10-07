@@ -1,7 +1,8 @@
 /** Flight Search & Selection. */
 import { NextResponse } from "next/server";
 import { FlightSearchRequest } from "@/lib/contracts";
-import { parseBody, upstreamFailure } from "@/lib/http";
+import { fail, parseBody, upstreamFailure } from "@/lib/http";
+import { UnsupportedSearchError } from "@/lib/ports";
 import { flights } from "@/lib/services";
 
 export async function POST(request: Request) {
@@ -15,6 +16,9 @@ export async function POST(request: Request) {
     // TODO: Confirm the behavior (if backend serves 404 not 200 then it needs different handling)
     return NextResponse.json({ flights: results });
   } catch (cause) {
+    if (cause instanceof UnsupportedSearchError) {
+      return fail("VALIDATION_ERROR", cause.message, 400);
+    }
     return upstreamFailure(
       "flights.search",
       cause,
