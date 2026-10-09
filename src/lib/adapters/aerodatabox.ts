@@ -13,6 +13,11 @@
  *   destination + date            → GET /flights/airports/iata/{destination}/… arrivals
  *   date only                     → rejected: the provider cannot list every flight worldwide
  *
+ * Destination country filter: optional (`destinationCountries`). The country
+ * code is provider data that the shared Flight contract does not carry, so this
+ * rule has to live in the adapter. Flights whose destination country is
+ * unknown are excluded rather than guessed.
+ *
  * Quota: the free plan is small, so responses are cached in memory for a few
  * minutes. On serverless this cache is per instance and best-effort only.
  */
@@ -33,7 +38,7 @@ interface AdbTime {
   local?: string; // e.g. "2026-10-07 09:05-05:00"
 }
 interface AdbMovement {
-  airport?: { iata?: string | null };
+  airport?: { iata?: string | null; countryCode?: string | null };
   scheduledTime?: AdbTime;
 }
 interface AdbFlight {
@@ -49,6 +54,12 @@ interface AdbFids {
 }
 
 /* ------------------------------------------------------------------ mapping */
+
+/** A contract Flight plus the provider data the adapter still needs. */
+interface Mapped {
+  flight: Flight;
+  destinationCountry?: string;
+}
 
 /**
  * Provider status → contract status. Anything before wheels-up counts as
@@ -95,7 +106,7 @@ const ID_PATTERN = /^([A-Z0-9]{2}\d{1,4})_(\d{4}-\d{2}-\d{2})_([A-Z]{3})$/;
 function toFlight(
   raw: AdbFlight,
   known: { origin?: string; destination?: string } = {},
-): Flight | null {
+): Mapped | null {
   const flightNumber = raw.number?.replace(/\s+/g, "").toUpperCase();
   const origin = raw.departure?.airport?.iata ?? known.origin;
   const destination = raw.arrival?.airport?.iata ?? known.destination;
@@ -113,7 +124,11 @@ function toFlight(
     status: mapStatus(raw.status),
   });
   // Records the contract can't represent (e.g. no IATA code) are skipped, not guessed.
-  return parsed.success ? parsed.data : null;
+  if (!parsed.success) return null;
+  return {
+    flight: parsed.data,
+    destinationCountry: raw.arrival?.airport?.countryCode?.toUpperCase(),
+  };
 }
 
 /* -------------------------------------------------------------------- cache */
@@ -145,9 +160,17 @@ class TtlCache<T> {
 
 const todayUtc = () => new Date().toISOString().slice(0, 10);
 
-export function createAeroDataBoxFlights(apiKey: string): FlightRepository {
-  const responses = new TtlCache<Flight[]>();
-  const byId = new TtlCache<Flight>();
+export function createAeroDataBoxFlights(
+  apiKey: string,
+  { destinationCountries }: { destinationCountries?: readonly string[] } = {},
+): FlightRepository {
+  const responses = new TtlCache<Mapped[]>();
+  const byId = new TtlCache<Mapped>();
+
+  const permitted = (m: Mapped) =>
+    !destinationCountries ||
+    (m.destinationCountry !== undefined &&
+      destinationCountries.includes(m.destinationCountry));
 
   async function get<T>(path: string): Promise<T | null> {
     const res = await fetchWithRetry(`https://${HOST}${path}`, {
@@ -168,18 +191,18 @@ export function createAeroDataBoxFlights(apiKey: string): FlightRepository {
     path: string,
     pick: (body: unknown) => AdbFlight[],
     known?: { origin?: string; destination?: string },
-  ): Promise<Flight[]> {
+  ): Promise<Mapped[]> {
     const cached = responses.get(path);
     if (cached) return cached;
 
     const body = await get<unknown>(path);
-    const flights = (body ? pick(body) : [])
+    const mapped = (body ? pick(body) : [])
       .map((raw) => toFlight(raw, known))
-      .filter((f): f is Flight => f !== null);
+      .filter((m): m is Mapped => m !== null);
 
-    responses.set(path, flights);
-    for (const f of flights) byId.set(f.id, f);
-    return flights;
+    responses.set(path, mapped);
+    for (const m of mapped) byId.set(m.flight.id, m);
+    return mapped;
   }
 
   const byNumber = (flightNumber: string, date: string) =>
@@ -193,7 +216,7 @@ export function createAeroDataBoxFlights(apiKey: string): FlightRepository {
     airport: string,
     date: string,
     direction: "Departure" | "Arrival",
-  ): Promise<Flight[]> {
+  ): Promise<Mapped[]> {
     const query =
       `?direction=${direction}&withLeg=true&withCodeshared=false` +
       `&withCargo=false&withPrivate=false&withCancelled=true`;
@@ -219,7 +242,7 @@ export function createAeroDataBoxFlights(apiKey: string): FlightRepository {
     async search(c: FlightSearchRequest) {
       const date = c.date ?? todayUtc();
 
-      let results: Flight[];
+      let results: Mapped[];
       if (c.flightNumber) {
         results = await byNumber(c.flightNumber, date);
       } else if (c.origin) {
@@ -233,24 +256,31 @@ export function createAeroDataBoxFlights(apiKey: string): FlightRepository {
       }
 
       const seen = new Set<string>();
-      return results.filter(
-        (f) =>
+      const matches = results.filter(
+        ({ flight: f }) =>
           (!c.origin || f.origin === c.origin) &&
           (!c.destination || f.destination === c.destination) &&
           !seen.has(f.id) &&
           seen.add(f.id),
       );
+
+      const allowed = matches.filter(permitted);
+      // The user asked for a destination we exclude — say so, not "No Flights Found".
+      if (c.destination && matches.length > 0 && allowed.length === 0) {
+        throw new UnsupportedSearchError("Only domestic destinations are supported.");
+      }
+      return allowed.map((m) => m.flight);
     },
 
     async findById(id: string) {
-      const cached = byId.get(id);
-      if (cached) return cached;
-
-      const match = ID_PATTERN.exec(id);
-      if (!match) return null;
-      const [, flightNumber, date] = match;
-      const flights = await byNumber(flightNumber, date);
-      return flights.find((f) => f.id === id) ?? null;
+      let found = byId.get(id);
+      if (!found) {
+        const match = ID_PATTERN.exec(id);
+        if (!match) return null;
+        const [, flightNumber, date] = match;
+        found = (await byNumber(flightNumber, date)).find((m) => m.flight.id === id);
+      }
+      return found && permitted(found) ? found.flight : null;
     },
   };
 }

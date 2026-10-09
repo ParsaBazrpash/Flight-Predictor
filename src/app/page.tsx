@@ -12,12 +12,12 @@ import type {
   PredictResponse,
 } from "@/lib/contracts";
 import { formatPercent, riskBand } from "@/lib/risk";
+import { SERVICE_AREA } from "@/lib/service-area";
 
 type Phase = "idle" | "loading" | "done";
 
 export default function Home() {
   const [flightNumber, setFlightNumber] = useState("");
-  const [origin, setOrigin] = useState("");
   const [destination, setDestination] = useState("");
   const [date, setDate] = useState("");
 
@@ -39,7 +39,6 @@ export default function Home() {
 
     const body = {
       ...(flightNumber ? { flightNumber: flightNumber.toUpperCase() } : {}),
-      ...(origin ? { origin: origin.toUpperCase() } : {}),
       ...(destination ? { destination: destination.toUpperCase() } : {}),
       ...(date ? { date } : {}),
     };
@@ -120,7 +119,7 @@ export default function Home() {
           <div className="max-w-xl">
             <h2 className="text-lg font-semibold tracking-tight">Search flights</h2>
             <p className="mt-1 text-sm text-ink-secondary">
-              Look up a flight by number, origin, or destination. Leave the date empty for today.
+              Look up a flight by number or destination. Covers departures from {SERVICE_AREA.originLabel} ({SERVICE_AREA.origins.join(", ")}) to U.S. destinations. Leave the date empty for today.
             </p>
           </div>
 
@@ -137,8 +136,9 @@ export default function Home() {
             <Field
               id="origin"
               label="From"
-              value={origin}
-              onChange={setOrigin}
+              value={SERVICE_AREA.originLabel}
+              onChange={() => {}}
+              readOnly
               placeholder="DFW"
               icon={<PlaneTakeoff className="size-4" aria-hidden="true" />}
               autoComplete="off"
@@ -279,10 +279,12 @@ function Field({
   icon,
   autoComplete,
   type = "text",
+  readOnly = false,
 }: {
   id: string;
   label: string;
   type?: "text" | "date";
+  readOnly?: boolean;
   value: string;
   onChange: (v: string) => void;
   placeholder: string;
@@ -302,12 +304,13 @@ function Field({
           id={id}
           type={type}
           value={value}
+          readOnly={readOnly}
           onChange={(e) => onChange(e.target.value.toUpperCase())}
           placeholder={placeholder}
           autoComplete={autoComplete}
           autoCapitalize="characters"
           spellCheck={false}
-          className="h-11 w-full rounded-[--radius-sm] border border-border-hairline bg-field pr-3 pl-10 text-sm text-ink-primary placeholder:text-ink-muted"
+          className="h-11 w-full rounded-[--radius-sm] border border-border-hairline bg-field pr-3 pl-10 text-sm text-ink-primary placeholder:text-ink-muted read-only:cursor-default read-only:text-ink-secondary"
         />
       </div>
     </div>

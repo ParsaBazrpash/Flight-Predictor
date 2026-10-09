@@ -22,6 +22,7 @@ Without `AERODATABOX_API_KEY`, flight search uses the built-in mock flights.
 | `src/lib/adapters/mock.ts` | all | Scaffolding. Hard-coded data, replaced during Implementation. |
 | `src/lib/adapters/aerodatabox.ts` | UC1, UC2 | **Real.** Live flight search/status via AeroDataBox (RapidAPI free plan). Used when the key is set. |
 | `src/lib/adapters/fetch-with-retry.ts` | NFR 3 | Timeout + retry with backoff for every real adapter. |
+| `src/lib/service-area.ts` | UC1 | Service area: Dallas (DFW, DAL) departures to U.S. destinations. Enforced server-side; the UI's fixed "From" field reads it too. |
 | `src/lib/services.ts` | all | Composition root — swap adapters here, nowhere else. |
 | `src/app/api/flights/search` | UC1 | Handler real; live data with a key, mocked without. |
 | `src/app/api/predict` | UC2, UC4 | Handler real (incl. departed-flight and logging paths), model mocked. |
