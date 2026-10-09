@@ -7,8 +7,11 @@ The baseline requirements live in `../docs/baseline/`; `../CLAUDE.md` is the wor
 
 ```bash
 npm install
+cp .env.example .env.local   # optional: add AERODATABOX_API_KEY for live flights
 npm run dev      # http://localhost:3000
 ```
+
+Without `AERODATABOX_API_KEY`, flight search uses the built-in mock flights.
 
 ## What exists
 
@@ -17,8 +20,11 @@ npm run dev      # http://localhost:3000
 | `src/lib/contracts.ts` | all | **Real.** Zod schemas + types for every endpoint. |
 | `src/lib/ports.ts` | all | **Real.** Interfaces the rest of the system plugs into. |
 | `src/lib/adapters/mock.ts` | all | Scaffolding. Hard-coded data, replaced during Implementation. |
+| `src/lib/adapters/aerodatabox.ts` | UC1, UC2 | **Real.** Live flight search/status via AeroDataBox (RapidAPI free plan). Used when the key is set. |
+| `src/lib/adapters/fetch-with-retry.ts` | NFR 3 | Timeout + retry with backoff for every real adapter. |
+| `src/lib/service-area.ts` | UC1 | Service area: Dallas (DFW, DAL) departures to U.S. destinations. Enforced server-side; the UI's fixed "From" field reads it too. |
 | `src/lib/services.ts` | all | Composition root — swap adapters here, nowhere else. |
-| `src/app/api/flights/search` | UC1 | Handler real, data mocked. |
+| `src/app/api/flights/search` | UC1 | Handler real; live data with a key, mocked without. |
 | `src/app/api/predict` | UC2, UC4 | Handler real (incl. departed-flight and logging paths), model mocked. |
 | `src/app/api/history` | UC3 | Handler real, aggregates mocked. |
 | `src/app/api/accuracy` | UC6 | Handler real, scoring not implemented. |
@@ -44,6 +50,7 @@ Two behaviors are requirements, not preferences:
 ## Open decisions
 
 Neither baseline document specifies these; they belong in the Architecture
-Documentation (due 2026-10-16): database, live flight data provider, historical
+Documentation (due 2026-10-16): database, historical
 dataset, component/charting libraries, test frameworks, LLM provider, and access
-control for the UC6 maintainer endpoint.
+control for the UC6 maintainer endpoint. The live flight data provider
+(AeroDataBox, chosen 2026-10-06) still needs to be recorded there.

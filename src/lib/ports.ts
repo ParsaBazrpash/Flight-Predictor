@@ -19,6 +19,17 @@ import type {
   Prediction,
 } from "./contracts";
 
+/**
+ * A search the provider cannot answer (e.g. a date with no flight or airport).
+ * The caller's query is at fault, so handlers return 400 with this message.
+ */
+export class UnsupportedSearchError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "UnsupportedSearchError";
+  }
+}
+
 /** Where flights come from — an external schedule/status provider. */
 export interface FlightRepository {
   search(criteria: FlightSearchRequest): Promise<Flight[]>;
