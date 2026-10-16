@@ -95,22 +95,6 @@ export default function Home() {
 
   return (
     <div className="flex min-h-full flex-1 flex-col">
-      <header className="bg-accent text-accent-ink">
-        <div className="mx-auto flex h-16 w-full max-w-5xl items-center gap-3 px-4 sm:px-6">
-          <span className="flex size-8 shrink-0 items-center justify-center rounded-[--radius-sm] bg-accent-badge text-accent-ink">
-            <Plane className="size-4" aria-hidden="true" />
-          </span>
-          <div className="min-w-0">
-            <h1 className="truncate text-[15px] font-semibold leading-tight tracking-tight">
-              Flight Risk Predictor
-            </h1>
-            <p className="truncate text-xs text-accent-ink/75">
-              RTX Predictive Analytics - Group 5
-            </p>
-          </div>
-        </div>
-      </header>
-
       <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6 sm:py-10">
         <form
           onSubmit={search}
