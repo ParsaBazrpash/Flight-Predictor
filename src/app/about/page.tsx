@@ -39,7 +39,7 @@ export default function AboutPage() {
 
                 <ol className="mt-5 list-decimal space-y-3 pl-5 text-sm text-ink-secondary">
                    <li>
-                    Search for a flight departing from Dallas (DFW ro DAL)
+                    Search for a flight departing from Dallas (DFW or DAL)
                     using a flight number, destination, or date.
                    </li>
                    <li>
