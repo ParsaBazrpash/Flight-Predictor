@@ -22,13 +22,16 @@ import type { Weather, WeatherCondition, WeatherResponse } from "@/lib/contracts
 
 type Load =
   | { status: "loading" }
-  /** Beyond the forecast window — expected, so the tile is hidden, not shown as an error. */
-  | { status: "out-of-range" }
-  | { status: "ready"; weather: Weather }
+  /**
+   * `fallback`: the flight's time is beyond the forecast window, so this is
+   * today's current weather instead — the tile must say so.
+   */
+  | { status: "ready"; weather: Weather; fallback: boolean }
   | { status: "unavailable"; message: string };
 
 /**
- * Fetches one airport's weather — current, or the forecast for `at`.
+ * Fetches one airport's weather — current, or the forecast for `at`. When `at`
+ * is beyond the forecast window, falls back to today's current conditions.
  * Refetches only when the airport or time changes.
  */
 function useAirportWeather(airport: string | null, at?: string): Load {
@@ -41,20 +44,25 @@ function useAirportWeather(airport: string | null, at?: string): Load {
     const unavailable = (message = "Weather is unavailable.") =>
       ({ status: "unavailable", message }) as const;
 
-    const query = new URLSearchParams({ airport, ...(at ? { at } : {}) });
-    fetch(`/api/weather?${query}`)
-      .then(async (res) => {
-        const json = await res.json();
-        if (cancelled) return;
-        setResult({
-          key,
-          load: res.ok
-            ? { status: "ready", weather: (json as WeatherResponse).weather }
-            : json.error?.code === "FORECAST_OUT_OF_RANGE"
-              ? { status: "out-of-range" }
-              : unavailable(json.error?.message),
-        });
-      })
+    const get = async (time?: string) => {
+      const query = new URLSearchParams({ airport, ...(time ? { at: time } : {}) });
+      const res = await fetch(`/api/weather?${query}`);
+      return { res, json: await res.json() };
+    };
+
+    (async () => {
+      let { res, json } = await get(at);
+      const fallback = json.error?.code === "FORECAST_OUT_OF_RANGE";
+      // Served from the server's per-airport cache — no extra provider call.
+      if (fallback) ({ res, json } = await get());
+      if (cancelled) return;
+      setResult({
+        key,
+        load: res.ok
+          ? { status: "ready", weather: (json as WeatherResponse).weather, fallback }
+          : unavailable(json.error?.message),
+      });
+    })()
       .catch(() => {
         if (!cancelled) setResult({ key, load: unavailable() });
       });
@@ -83,28 +91,18 @@ export function WeatherPanel({
   const originWeather = useAirportWeather(origin, departureTime);
   const destinationWeather = useAirportWeather(destination, arrivalTime);
 
-  // Out-of-range tiles are hidden; real failures still show as "unavailable".
-  const showOrigin = originWeather.status !== "out-of-range";
-  const showDestination = !destination || destinationWeather.status !== "out-of-range";
-  if (!showOrigin && !showDestination) return null;
-  const both = showOrigin && showDestination;
-
   return (
     <section
       aria-label="Current weather"
       className="mt-6 overflow-hidden rounded-(--radius) border border-border-hairline bg-surface shadow-card"
     >
-      <div
-        className={`grid items-center gap-2 p-2.5 ${both ? "sm:grid-cols-[1fr_auto_1fr]" : ""}`}
-      >
-        {showOrigin && <WeatherChip role="Departure" airport={origin} load={originWeather} />}
-        {both && (
-          <ArrowRight
-            className="mx-auto hidden size-4 text-ink-muted sm:block"
-            aria-hidden="true"
-          />
-        )}
-        {!showDestination ? null : destination ? (
+      <div className="grid items-center gap-2 p-2.5 sm:grid-cols-[1fr_auto_1fr]">
+        <WeatherChip role="Departure" airport={origin} load={originWeather} />
+        <ArrowRight
+          className="mx-auto hidden size-4 text-ink-muted sm:block"
+          aria-hidden="true"
+        />
+        {destination ? (
           <WeatherChip role="Arrival" airport={destination} load={destinationWeather} />
         ) : (
           <div className="flex h-16 items-center justify-center rounded-(--radius-sm) border border-dashed border-border-hairline px-4 text-center text-xs text-ink-muted">
@@ -138,6 +136,7 @@ function WeatherChip({
   load: Load;
 }) {
   const w = load.status === "ready" ? load.weather : null;
+  const fallback = load.status === "ready" && load.fallback;
   return (
     <article
       className="flex h-16 min-w-0 items-center gap-3 rounded-(--radius-sm) bg-field px-3"
@@ -157,7 +156,7 @@ function WeatherChip({
         <p className="truncate text-sm font-semibold tracking-tight">
           <span className="mr-1.5 text-[10px] font-medium uppercase tracking-wider text-ink-muted">
             {role}
-            {w && ` · ${whenLabel(w)}`}
+            {w && ` · ${whenLabel(w, fallback)}`}
           </span>
           {w && <span className="font-normal text-ink-secondary">{w.place} · </span>}
           {airport}
@@ -179,9 +178,11 @@ function WeatherChip({
           <p
             className="mt-1 text-[11px] tabular-nums text-ink-muted"
             title={
-              w.kind === "current"
-                ? `Updated ${new Date(w.time).toLocaleTimeString()}`
-                : `Forecast for ${new Date(w.time).toLocaleString()}`
+              fallback
+                ? "No forecast yet for this flight's date — showing today's conditions"
+                : w.kind === "current"
+                  ? `Updated ${new Date(w.time).toLocaleTimeString()}`
+                  : `Forecast for ${new Date(w.time).toLocaleString()}`
             }
           >
             {Math.round(w.windMph) === 0
@@ -196,8 +197,13 @@ function WeatherChip({
   );
 }
 
-/** "Now", or the forecast hour — e.g. "Thu 3 PM". Always shown, so a forecast is never mistaken for current conditions. */
-function whenLabel(w: Weather) {
+/**
+ * "Now", "Today" (flight is beyond the forecast window, so these are today's
+ * conditions), or the forecast hour — e.g. "Thu 3 PM". Always shown, so the
+ * reading is never mistaken for the flight's own time.
+ */
+function whenLabel(w: Weather, fallback: boolean) {
+  if (fallback) return "Today";
   if (w.kind === "current") return "Now";
   return new Date(w.time).toLocaleString(undefined, { weekday: "short", hour: "numeric" });
 }

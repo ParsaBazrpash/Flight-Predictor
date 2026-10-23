@@ -192,6 +192,8 @@ export default function Home() {
         <WeatherPanel
           origin={weatherFlight?.origin ?? SERVICE_AREA.origins[0]}
           destination={weatherFlight?.destination ?? null}
+          departureTime={weatherFlight?.scheduledDeparture}
+          arrivalTime={weatherFlight?.scheduledArrival}
         />
 
         {/* UC1 exception: no matching flights. */}
