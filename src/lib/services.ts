@@ -4,6 +4,7 @@
  * Swapping the mocks for real providers happens here and nowhere else.
  */
 import { createAeroDataBoxFlights } from "./adapters/aerodatabox";
+import { createWeatherApi } from "./adapters/weatherapi";
 import {
   mockFlights,
   mockHistory,
@@ -17,6 +18,7 @@ import type {
   HistoryRepository,
   PredictionLog,
   PredictionService,
+  WeatherRepository,
 } from "./ports";
 
 // Real flight data when a key is configured; mocks otherwise, so the app still
@@ -37,3 +39,10 @@ export const flights: FlightRepository = restrictOrigins(
 export const predictions: PredictionService = mockPredictions;
 export const history: HistoryRepository = mockHistory;
 export const predictionLog: PredictionLog = mockPredictionLog;
+
+// Airport weather needs a WeatherAPI.com key. Without one there is no weather
+// source, and the route reports weather as unavailable (NFR 5 notice).
+const weatherApiKey = process.env.WEATHERAPI_KEY;
+export const weather: WeatherRepository | null = weatherApiKey
+  ? createWeatherApi(weatherApiKey)
+  : null;

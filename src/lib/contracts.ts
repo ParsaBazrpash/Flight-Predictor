@@ -181,6 +181,62 @@ export const AccuracyResponse = z.object({
 });
 export type AccuracyResponse = z.infer<typeof AccuracyResponse>;
 
+/* ------------------------------------------- weather: contextual information */
+
+/**
+ * Current conditions at an airport — the "contextual flight information" the
+ * NOT a prediction factor and must never be presented as one (UC4/UC5 forbid
+ */
+export const WeatherCondition = z.enum([
+  "clear",
+  "partly-cloudy",
+  "cloudy",
+  "fog",
+  "rain",
+  "snow",
+  "thunderstorm",
+  "unknown",
+]);
+export type WeatherCondition = z.infer<typeof WeatherCondition>;
+
+export const Weather = z.object({
+  airport: AirportCode,
+  /**
+   * "current" = conditions now; "forecast" = the provider's hourly forecast for
+   * the requested time. The UI must label which one it is showing.
+   */
+  kind: z.enum(["current", "forecast"]),
+  /** Provider's place name for the airport, e.g. "Fort Worth". */
+  place: z.string(),
+  condition: WeatherCondition,
+  /** Provider's own wording, e.g. "Partly Cloudy". */
+  description: z.string(),
+  isDaytime: z.boolean(),
+  temperatureF: z.number(),
+  temperatureC: z.number(),
+  windMph: z.number().min(0),
+  /** 16-point compass, the direction the wind blows FROM. */
+  windDirection: z.string(),
+  windDegree: z.number().min(0).max(360),
+  /** Present only when gusts exceed the sustained wind. */
+  windGustMph: z.number().min(0).optional(),
+  visibilityMiles: z.number().min(0),
+  humidityPercent: z.number().min(0).max(100),
+  /** Current: when the reading was taken. Forecast: the hour it is for. */
+  time: z.iso.datetime(),
+});
+export type Weather = z.infer<typeof Weather>;
+
+export const WeatherRequest = z.object({
+  airport: AirportCode,
+  /** Time to forecast for (scheduled departure/arrival). Omit for current conditions. */
+  at: z.iso.datetime().optional(),
+});
+export type WeatherRequest = z.infer<typeof WeatherRequest>;
+
+export const WeatherResponse = z.object({ weather: Weather });
+export type WeatherResponse = z.infer<typeof WeatherResponse>;
+
 /* --------------------------------------------------------------- API errors */
 
 export const ApiErrorCode = z.enum([
@@ -190,6 +246,9 @@ export const ApiErrorCode = z.enum([
   "UPSTREAM_UNAVAILABLE",
   "PREDICTION_UNAVAILABLE",
   "HISTORY_UNAVAILABLE",
+  "WEATHER_UNAVAILABLE",
+  /** Requested time is beyond the forecast window — expected, not a failure. */
+  "FORECAST_OUT_OF_RANGE",
 ]);
 export type ApiErrorCode = z.infer<typeof ApiErrorCode>;
 

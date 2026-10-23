@@ -1,9 +1,6 @@
 "use client";
 
-/**
- * UC1 (Flight Search & Selection) + UC2 (Calculate Delay Probability)
- * + UC4 (View Prediction Confidence and Factors).
- */
+
 import { CalendarDays, Plane, PlaneLanding, PlaneTakeoff, Search } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type {
@@ -13,6 +10,7 @@ import type {
 } from "@/lib/contracts";
 import { formatPercent, riskBand } from "@/lib/risk";
 import { SERVICE_AREA } from "@/lib/service-area";
+import { WeatherPanel } from "@/components/weather-panel";
 
 type Phase = "idle" | "loading" | "done";
 
@@ -87,6 +85,9 @@ export default function Home() {
     : null;
   const activeFlight = results.find((flight) => flight.id === activeId) ?? null;
   const pendingFlight = results.find((flight) => flight.id === predictingId) ?? null;
+  // Weather follows the flight in focus, else the first search result — so the
+  // destination appears as soon as a search returns. Before any search, Dallas alone.
+  const weatherFlight = pendingFlight ?? activeFlight ?? results[0] ?? null;
 
   useEffect(() => {
     if (!selected && !predictingId) return;
@@ -171,6 +172,13 @@ export default function Home() {
             <span>{error}</span>
           </p>
         )}
+
+        <WeatherPanel
+          origin={weatherFlight?.origin ?? SERVICE_AREA.origins[0]}
+          destination={weatherFlight?.destination ?? null}
+          departureTime={weatherFlight?.scheduledDeparture}
+          arrivalTime={weatherFlight?.scheduledArrival}
+        />
 
         {/* UC1 exception: no matching flights. */}
         {phase === "done" && results.length === 0 && !error && (

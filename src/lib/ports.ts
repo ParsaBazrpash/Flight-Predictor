@@ -17,6 +17,7 @@ import type {
   HistoryRequest,
   HistoryResponse,
   Prediction,
+  Weather,
 } from "./contracts";
 
 /**
@@ -59,4 +60,27 @@ export interface HistoryRepository {
 export interface PredictionLog {
   record(prediction: Prediction): Promise<void>;
   accuracy(): Promise<AccuracyResponse>;
+}
+
+/**
+ * The requested time is beyond the provider's forecast window. A normal
+ * outcome — the UI says the forecast isn't available yet.
+ */
+export class ForecastUnavailableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ForecastUnavailableError";
+  }
+}
+
+/**
+ * Airport weather — display context, not a model input.
+ *
+ * `at` omitted or near now → current conditions; otherwise the forecast for
+ * that hour. Returns null when the provider has no report for the airport,
+ * throws ForecastUnavailableError beyond the forecast window, and throws
+ * anything else on provider failure.
+ */
+export interface WeatherRepository {
+  conditions(airport: string, at?: Date): Promise<Weather | null>;
 }
