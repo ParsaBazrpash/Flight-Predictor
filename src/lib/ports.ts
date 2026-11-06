@@ -84,3 +84,12 @@ export class ForecastUnavailableError extends Error {
 export interface WeatherRepository {
   conditions(airport: string, at?: Date): Promise<Weather | null>;
 }
+
+/**
+ * The provider's unmodified forecast response, for the model service, which reads
+ * the raw condition code that `Weather` reduces to a category. Null when the
+ * provider has no report for the airport.
+ */
+export interface RawForecastSource {
+  forecast(airport: string): Promise<unknown>;
+}

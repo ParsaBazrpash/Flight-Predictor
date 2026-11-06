@@ -4,6 +4,7 @@
  * Swapping the mocks for real providers happens here and nowhere else.
  */
 import { createAeroDataBoxFlights } from "./adapters/aerodatabox";
+import { createFlaskModelTest } from "./adapters/flask-model-test"; // TEMP-MODEL-TEST
 import { createWeatherApi } from "./adapters/weatherapi";
 import {
   mockFlights,
@@ -43,6 +44,12 @@ export const predictionLog: PredictionLog = mockPredictionLog;
 // Airport weather needs a WeatherAPI.com key. Without one there is no weather
 // source, and the route reports weather as unavailable (NFR 5 notice).
 const weatherApiKey = process.env.WEATHERAPI_KEY;
-export const weather: WeatherRepository | null = weatherApiKey
-  ? createWeatherApi(weatherApiKey)
-  : null;
+const weatherApi = weatherApiKey ? createWeatherApi(weatherApiKey) : null;
+export const weather: WeatherRepository | null = weatherApi;
+
+// TEMP-MODEL-TEST — the temporary test panel's Flask service. `predictions` above
+// stays mocked until the model can fill the UC2 Prediction.
+export const modelTest = createFlaskModelTest(
+  process.env.MODEL_API_URL || "http://localhost:5001",
+  aeroDataBoxKey && weatherApi ? { flights, weather: weatherApi } : undefined,
+);
