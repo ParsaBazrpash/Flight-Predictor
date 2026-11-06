@@ -16,9 +16,6 @@ export default function Header() {
             <h1 className="text-[15px] font-semibold leading-tight tracking-tight">
               Flight Risk Predictor
             </h1>
-            <p className="text-xs text-accent-ink/75">
-              RTX Predictive Analytics - Group 5
-            </p>
           </div>
         </Link>
 
