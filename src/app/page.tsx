@@ -11,6 +11,7 @@ import type {
 import { formatPercent, riskBand } from "@/lib/risk";
 import { SERVICE_AREA } from "@/lib/service-area";
 import { WeatherPanel } from "@/components/weather-panel";
+import { TempModelTest } from "@/components/temp-model-test"; // TEMP-MODEL-TEST
 
 type Phase = "idle" | "loading" | "done";
 
@@ -257,6 +258,9 @@ export default function Home() {
             )}
           </div>
         )}
+
+        {/* TEMP-MODEL-TEST */}
+        <TempModelTest />
       </main>
     </div>
   );

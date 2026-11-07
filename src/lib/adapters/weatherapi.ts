@@ -2,7 +2,11 @@
  * WeatherAPI.com adapter, implementing WeatherRepository.
  */
 import { Weather, type WeatherCondition } from "../contracts";
-import { ForecastUnavailableError, type WeatherRepository } from "../ports";
+import {
+  ForecastUnavailableError,
+  type RawForecastSource,
+  type WeatherRepository,
+} from "../ports";
 import { fetchWithRetry, UpstreamError } from "./fetch-with-retry";
 
 const BASE = "https://api.weatherapi.com/v1";
@@ -122,7 +126,7 @@ function pick(airport: string, body: WapiForecast, at: Date | undefined): Weathe
 
 /* ------------------------------------------------------------------ adapter */
 
-export function createWeatherApi(apiKey: string): WeatherRepository {
+export function createWeatherApi(apiKey: string): WeatherRepository & RawForecastSource {
   // Per-instance and best-effort on serverless; protects the free-plan quota.
   // null = the provider has no U.S. report for this code.
   const cache = new Map<string, { expires: number; body: WapiForecast | null }>();
@@ -164,5 +168,6 @@ export function createWeatherApi(apiKey: string): WeatherRepository {
       const body = await load(airport);
       return body ? pick(airport, body, at) : null;
     },
+    forecast: load,
   };
 }
