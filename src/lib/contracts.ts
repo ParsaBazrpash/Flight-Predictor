@@ -75,15 +75,20 @@ export const PredictionExplanation = z.object({
 });
 export type PredictionExplanation = z.infer<typeof PredictionExplanation>;
 
-/** UC2 — the four predicted quantities. */
+/**
+ * UC2 — the four predicted quantities.
+ *
+ * Only the delay probability is required, because it is all the delay model gives.
+ * The other three stay absent until a model predicts them. Never fill them in.
+ */
 export const Prediction = z.object({
   predictionId: z.string(),
   flightId: z.string(),
   delayProbability: Probability,
   /** Only present when a delay is predicted. */
   expectedDelayMinutes: z.number().min(0).optional(),
-  cancellationProbability: Probability,
-  diversionProbability: Probability,
+  cancellationProbability: Probability.optional(),
+  diversionProbability: Probability.optional(),
   explanation: PredictionExplanation,
   modelVersion: z.string(),
   generatedAt: z.iso.datetime(),

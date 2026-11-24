@@ -11,7 +11,9 @@ cp .env.example .env.local   # optional: AERODATABOX_API_KEY (live flights), WEA
 npm run dev      # http://localhost:3000
 ```
 
-Without `AERODATABOX_API_KEY`, flight search uses the built-in mock flights.
+Without `AERODATABOX_API_KEY`, flight search and predictions are built-in mocks. With it,
+predictions also need `WEATHERAPI_KEY` and the Flask service running; without them the app
+says predictions are unavailable.
 
 The Flask model service runs separately; see [`backend/README.md`](backend/README.md).
 On Vercel the two deploy as one project with Flask kept private; see `vercel.json`.
@@ -29,14 +31,15 @@ On Vercel the two deploy as one project with Flask kept private; see `vercel.jso
 | `src/lib/service-area.ts` | UC1 | Service area: Dallas (DFW, DAL) departures to U.S. destinations. Enforced server-side; the UI's fixed "From" field reads it too. |
 | `src/lib/services.ts` | all | Composition root — swap adapters here, nowhere else. |
 | `src/app/api/flights/search` | UC1 | Handler real; live data with a key, mocked without. |
-| `src/app/api/predict` | UC2, UC4 | Handler real (incl. departed-flight and logging paths), model mocked. |
+| `src/app/api/predict` | UC2, UC4 | Handler real (incl. departed-flight and logging paths). Uses the Flask model when `AERODATABOX_API_KEY` is set, mock predictions with mock flights otherwise. DFW departures within the 3-day forecast only. |
 | `src/app/api/history` | UC3 | Handler real, aggregates mocked. |
 | `src/app/api/weather` | §1 context | `GET ?airport=DFW[&at=ISO]` — current conditions, or the forecast for `at`; 404 when there is no U.S. report or `at` is beyond the forecast window. |
 | `src/components/weather-panel.tsx` | §1 context | Departure/arrival weather tiles. Context only, never shown as a prediction factor. |
 | `src/app/api/accuracy` | UC6 | Handler real, scoring not implemented. |
 | `src/app/page.tsx` | UC1, UC2, UC4 | Working search → predict flow. Unstyled skeleton. |
-| `backend/` | UC2 | **Real.** Flask service hosting the trained delay model. Not yet connected to `/api/predict`, which stays mocked. The model installer and the tests live outside this repo, in `../model-training/`. |
-| `src/lib/schedule-counts.ts` | UC2 | **Real.** What the model needs from the day's schedule, from a flight listing. Only the temporary panel uses it so far. |
+| `backend/` | UC2 | **Real.** Flask service hosting the trained delay model. Answers `/api/predict`. The model installer and the tests live outside this repo, in `../model-training/`. |
+| `src/lib/schedule-counts.ts` | UC2 | **Real.** What the model needs from the day's schedule, from a flight listing. |
+| `src/lib/adapters/flask-model.ts` | UC2 | **Real.** Delay predictions from the Flask service. Each departure date's listing costs up to 4 of 400 monthly AeroDataBox units, cached an hour per instance. Gives no cancellation or diversion probability, confidence or factors, so those stay absent. |
 | `TEMP-MODEL-TEST` | UC2 | **Temporary.** Test panel on the home page: sample or live data → Flask → model. To remove, delete `src/components/temp-model-test.tsx`, `src/app/api/temp-model-test/`, `src/lib/adapters/flask-model-test.ts` and `flask-model-test.sample.json` beside it, then the tagged lines in `page.tsx` and `services.ts`. |
 
 Not started: UC5 (conversational assistant).

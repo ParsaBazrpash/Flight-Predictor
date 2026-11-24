@@ -2,8 +2,8 @@
  * TEMP-MODEL-TEST — backs the temporary test panel. Delete with the rest of the
  * harness: `grep -r TEMP-MODEL-TEST src`.
  *
- * Deliberately not logged to predictionLog: it records the UC2 `Prediction`, which
- * this model cannot fill yet, and a sample flight would never have an outcome to score.
+ * Deliberately not logged to predictionLog: a sample flight would never have an outcome
+ * to score, and a live one would be logged without anyone having asked about it.
  */
 import { NextResponse } from "next/server";
 import { ModelTestRequest } from "@/lib/adapters/flask-model-test";

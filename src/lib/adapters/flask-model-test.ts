@@ -1,31 +1,27 @@
 /**
- * TEMP-MODEL-TEST — the temporary test panel's call to the Flask model service.
+ * TEMP-MODEL-TEST — the temporary test panel's inputs for the Flask model service.
  * Delete with the rest of the harness: `grep -r TEMP-MODEL-TEST src`.
  *
  * "sample" sends a made-up flight and forecast. "live" sends the next real DFW
- * departure, the real forecast and real schedule counts. Both send forecast.json in
- * the shape adapters/weatherapi.ts receives from the provider. The types live here,
- * not in contracts.ts, because this is not a contract the team compiles against, and
- * the model does not yet fill the UC2 `Prediction`.
+ * departure, the real forecast and the real schedule, as /api/predict does. Unlike
+ * /api/predict, it returns the model's inputs so they can be checked.
  */
 import { z } from "zod";
-import { Probability, type Flight } from "../contracts";
-import type { FlightRepository, RawForecastSource } from "../ports";
+import type { RawForecastSource } from "../ports";
 import { dfwDate, scheduleCounts, type ScheduleCounts } from "../schedule-counts";
-import { fetchWithRetry } from "./fetch-with-retry";
+import {
+  MODEL_ORIGIN as ORIGIN,
+  requestModel,
+  type DayListings,
+  type ModelFlight,
+  type ModelInput,
+  type ModelResult,
+} from "./flask-model";
 import sampleWeather from "./flask-model-test.sample.json";
 
-const ORIGIN = "DFW";
 const DAY_MS = 24 * 60 * 60 * 1000;
-/** Listing a day costs 4 of the 400 monthly AeroDataBox units, so keep it an hour. */
-const LISTING_TTL_MS = 60 * 60 * 1000;
 /** Skips flights boarding now, which may be gone before the result is read. */
 const MIN_LEAD_MS = 30 * 60 * 1000;
-
-type ModelFlight = Pick<
-  Flight,
-  "flightNumber" | "origin" | "destination" | "scheduledDeparture" | "scheduledArrival"
->;
 
 /** Saturday 5:30 PM at DFW, in the sample forecast's rain. Not a real flight. */
 const SAMPLE_FLIGHT: ModelFlight = {
@@ -51,50 +47,19 @@ const SAMPLE_SCHEDULE: ScheduleCounts = {
 export const ModelTestRequest = z.object({ source: z.enum(["sample", "live"]) });
 type ModelTestSource = z.infer<typeof ModelTestRequest>["source"];
 
-const ModelResult = z.object({
-  delayProbability: Probability,
-  modelVersion: z.string(),
-  generatedAt: z.iso.datetime(),
-  weatherReading: z.object({
-    kind: z.enum(["current", "forecast"]),
-    time: z.iso.datetime(),
-    conditionCode: z.number().int(),
-    conditionText: z.string(),
-    windKph: z.number().min(0),
-    windDegree: z.number().min(0).max(360),
-  }),
-  /** The exact inputs the model received, in the order it was fitted on. Null is blank. */
-  features: z.record(z.string(), z.union([z.string(), z.number(), z.null()])),
-});
-
-interface ModelTestInput {
-  source: ModelTestSource;
-  flight: ModelFlight;
-  schedule: ScheduleCounts;
-  weather: unknown;
-}
+type ModelTestInput = ModelInput & { source: ModelTestSource };
 
 export type ModelTestResponse = {
   source: ModelTestSource;
   flight: ModelFlight;
-  result: z.infer<typeof ModelResult>;
+  result: ModelResult;
 };
 
 export function createFlaskModelTest(
   baseUrl: string,
   /** Absent without both provider keys; the mock flights would give meaningless counts. */
-  live?: { flights: FlightRepository; weather: RawForecastSource },
+  live?: { dayListings: DayListings; weather: RawForecastSource },
 ) {
-  const listings = new Map<string, { expires: number; flights: Flight[] }>();
-
-  async function listing(source: NonNullable<typeof live>, date: string) {
-    const hit = listings.get(date);
-    if (hit && hit.expires > Date.now()) return hit.flights;
-    const flights = await source.flights.search({ origin: ORIGIN, date });
-    listings.set(date, { expires: Date.now() + LISTING_TTL_MS, flights });
-    return flights;
-  }
-
   return {
     sampleInput(): ModelTestInput {
       return {
@@ -111,7 +76,7 @@ export function createFlaskModelTest(
 
       // Late in the evening today's flights have run out, so try tomorrow as well.
       for (const date of [dfwDate(Date.now()), dfwDate(Date.now() + DAY_MS)]) {
-        const flights = await listing(live, date);
+        const flights = await live.dayListings(date);
         const [next] = flights
           .filter(
             (flight) =>
@@ -133,24 +98,8 @@ export function createFlaskModelTest(
       throw new Error(`No upcoming departures from ${ORIGIN}`);
     },
 
-    async predict({ source, flight, schedule, weather }: ModelTestInput): Promise<ModelTestResponse> {
-      const res = await fetchWithRetry(new URL("predict", baseUrl).href, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          flight: {
-            flightNumber: flight.flightNumber,
-            origin: flight.origin,
-            destination: flight.destination,
-            scheduledDeparture: flight.scheduledDeparture,
-            scheduledArrival: flight.scheduledArrival,
-          },
-          schedule,
-          weather,
-        }),
-        cache: "no-store",
-      });
-      return { source, flight, result: ModelResult.parse(await res.json()) };
+    async predict({ source, ...input }: ModelTestInput): Promise<ModelTestResponse> {
+      return { source, flight: input.flight, result: await requestModel(baseUrl, input) };
     },
   };
 }

@@ -31,6 +31,17 @@ export class UnsupportedSearchError extends Error {
   }
 }
 
+/**
+ * A flight the prediction service does not cover. A normal outcome, so handlers
+ * return this message rather than reporting a failure.
+ */
+export class FlightNotCoveredError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "FlightNotCoveredError";
+  }
+}
+
 /** Where flights come from — an external schedule/status provider. */
 export interface FlightRepository {
   search(criteria: FlightSearchRequest): Promise<Flight[]>;
@@ -43,6 +54,10 @@ export interface FlightRepository {
  * endpoint and receives a result. It does not know which model gives the answer."
  */
 export interface PredictionService {
+  /**
+   * Throws FlightNotCoveredError for a flight outside the model's scope,
+   * ForecastUnavailableError beyond the forecast it needs, and anything else on failure.
+   */
   predict(flight: Flight): Promise<Prediction>;
 }
 

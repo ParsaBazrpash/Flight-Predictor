@@ -24,9 +24,9 @@ python3 -m venv .venv
 ```
 
 On Windows the commands live in `.venv\Scripts\`. Port 5001 because macOS AirPlay
-holds 5000. Then run `npm run dev` at the repo root and use the temporary panel on
-the home page. **Run with sample data** needs nothing else. **Run with live data**
-needs `AERODATABOX_API_KEY` and `WEATHERAPI_KEY` in `.env.local`.
+holds 5000. Then run `npm run dev` at the repo root. Predictions on the home page, and
+**Run with live data** in the temporary panel, need `AERODATABOX_API_KEY` and
+`WEATHERAPI_KEY` in `.env.local`. **Run with sample data** needs neither.
 
 Flask doesn't reload on its own, so restart it after changing anything here.
 
