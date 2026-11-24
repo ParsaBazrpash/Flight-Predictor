@@ -35,8 +35,8 @@ On Vercel the two deploy as one project with Flask kept private; see `vercel.jso
 | `src/components/weather-panel.tsx` | §1 context | Departure/arrival weather tiles. Context only, never shown as a prediction factor. |
 | `src/app/api/accuracy` | UC6 | Handler real, scoring not implemented. |
 | `src/app/page.tsx` | UC1, UC2, UC4 | Working search → predict flow. Unstyled skeleton. |
-| `backend/` | UC2 | **Real.** Flask service hosting the trained delay model. Not yet connected to `/api/predict`, which stays mocked. Training and its tests live outside this repo, in `../model-training/`. |
-| `src/lib/schedule-counts.ts` | UC2 | **Real.** Departure counts as the model was trained on them, from a flight listing. Only the temporary panel uses it so far. |
+| `backend/` | UC2 | **Real.** Flask service hosting the trained delay model. Not yet connected to `/api/predict`, which stays mocked. The model installer and the tests live outside this repo, in `../model-training/`. |
+| `src/lib/schedule-counts.ts` | UC2 | **Real.** What the model needs from the day's schedule, from a flight listing. Only the temporary panel uses it so far. |
 | `TEMP-MODEL-TEST` | UC2 | **Temporary.** Test panel on the home page: sample or live data → Flask → model. To remove, delete `src/components/temp-model-test.tsx`, `src/app/api/temp-model-test/`, `src/lib/adapters/flask-model-test.ts` and `flask-model-test.sample.json` beside it, then the tagged lines in `page.tsx` and `services.ts`. |
 
 Not started: UC5 (conversational assistant).

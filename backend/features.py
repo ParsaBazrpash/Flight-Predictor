@@ -1,10 +1,11 @@
 """
-Turns a flight plus a WeatherAPI.com forecast.json response into the eight inputs
-the delay model was trained on.
+Turns a flight plus a WeatherAPI.com forecast.json response into the 27 inputs the
+delay model was trained on.
 
-The training script imports the same definitions, so the features the model learned
-from and the features it is served cannot drift apart. The definitions were
-checked against the values printed in rtx_flightPredictor_refined.ipynb.
+The model came without its training code, so the definitions here are inferred: of
+the candidates for each cyclical feature, the one kept scores clearly best on the
+years the model trained on. model-training/install_model.py evaluates the installed
+model through derive_features(), so the two cannot drift apart.
 """
 from __future__ import annotations
 
@@ -12,25 +13,46 @@ import json
 import math
 import re
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timezone
 from functools import lru_cache
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 # Order matters: this is the column order the model was fitted on.
 FEATURES = [
-    "near_holiday_3d",
-    "day_of_week",
-    "weather_present_code",
-    "weather_wind_cross_runway_mps",
-    "sched_departures_same_hour",
-    "sched_departures_same_day",
+    "is_weekend",
+    "scheduled_dep_minutes_since_midnight",
     "carrier",
-    "destination",
+    "distance_miles",
+    "weather_temp_c",
+    "weather_dewpoint_c",
+    "weather_wind_dir_deg",
+    "weather_wind_speed_mps",
+    "weather_wind_gust_mps",
+    "weather_ceiling_m",
+    "weather_precip_mm",
+    "weather_precip_period_h",
+    "weather_present_code",
+    "scheduled_arrival_minutes_since_midnight",
+    "weather_wind_calm",
+    "weather_dewpoint_spread_c",
+    "weather_precip_rate_mm_per_h",
+    "weather_wind_along_runway_mps",
+    "weather_wind_cross_runway_mps",
+    "dep_minute_of_day_sin",
+    "dep_minute_of_day_cos",
+    "month_cos",
+    "dow_cos",
+    "sched_departures_same_hour_carrier",
+    "sched_departures_same_day",
+    "carrier_flight",
+    "route_carrier",
 ]
-CATEGORICAL_FEATURES = ["carrier", "weather_present_code", "destination"]
+CATEGORICAL_FEATURES = ["carrier", "weather_present_code", "carrier_flight", "route_carrier"]
 
-CARRIER_LOOKUP_PATH = Path(__file__).resolve().parent / "model" / "carrier_lookup.json"
+MODEL_DIR = Path(__file__).resolve().parent / "model"
+CARRIER_LOOKUP_PATH = MODEL_DIR / "carrier_lookup.json"
+DESTINATION_LOOKUP_PATH = MODEL_DIR / "destination_lookup.json"
 
 # The training data is DFW departures only, and the crosswind is relative to a
 # DFW runway. Any other origin would get a confident, meaningless answer.
@@ -39,8 +61,22 @@ LOCAL_TZ = ZoneInfo("America/Chicago")
 
 # Runway 17/35. Reproduces the notebook's crosswind values to six decimals.
 RUNWAY_HEADING_DEG = 170
-HOLIDAY_WINDOW_DAYS = 3
 NO_WEATHER = "none"
+
+# How NOAA reports wind, which WeatherAPI does not follow: winds under 3 knots are
+# recorded as calm, with no direction; direction is in tens of degrees, with north
+# as 360, never 0; and a gust is reported only from 7.2 m/s up.
+CALM_BELOW_MPS = 1.5
+MIN_GUST_MPS = 7.2
+# WeatherAPI precipitation is per hour. NOAA's is per period, almost always one hour.
+PRECIP_PERIOD_H = 1
+
+# More than DFW has ever scheduled in an hour.
+MAX_SAME_HOUR_FLIGHTS = 300
+# Above any real input, epoch seconds included.
+MAX_NUMBER = 1e12
+
+FLIGHT_NUMBER = r"[A-Z0-9]{2}\d{1,4}"
 
 KPH_PER_MPS = 3.6
 HOUR_S = 3600
@@ -100,43 +136,91 @@ def cross_runway_wind_mps(speed_mps: float, direction_deg: float) -> float:
     return speed_mps * abs(math.sin(math.radians(direction_deg - RUNWAY_HEADING_DEG)))
 
 
-def _nth_weekday(year: int, month: int, weekday: int, n: int) -> date:
-    first = date(year, month, 1)
-    return first + timedelta(days=(weekday - first.weekday()) % 7 + 7 * (n - 1))
+@dataclass(frozen=True)
+class Conditions:
+    """Weather as the model was trained on it. None is blank, which the model accepts."""
+
+    temp_c: float | None
+    dewpoint_c: float | None
+    wind_dir_deg: float | None
+    wind_speed_mps: float | None
+    wind_gust_mps: float | None
+    ceiling_m: float | None
+    precip_mm: float | None
+    precip_period_h: float | None
+    present_code: str
 
 
-def _observed(day: date) -> date:
-    """A holiday on a weekend is observed on the closest Friday or Monday."""
-    return day + timedelta(days={5: -1, 6: 1}.get(day.weekday(), 0))
+def along_runway_wind_mps(speed_mps: float, direction_deg: float) -> float:
+    return speed_mps * abs(math.cos(math.radians(direction_deg - RUNWAY_HEADING_DEG)))
 
 
-def _federal_holidays(year: int) -> list:
-    monday, thursday = 0, 3
-    may_31 = date(year, 5, 31)
-    fixed = [(1, 1), (7, 4), (11, 11), (12, 25)] + ([(6, 19)] if year >= 2021 else [])
-    return [_observed(date(year, month, day)) for month, day in fixed] + [
-        _nth_weekday(year, 1, monday, 3),  # Martin Luther King Jr. Day
-        _nth_weekday(year, 2, monday, 3),  # Presidents' Day
-        may_31 - timedelta(days=may_31.weekday()),  # Memorial Day, the last Monday
-        _nth_weekday(year, 9, monday, 1),  # Labor Day
-        _nth_weekday(year, 10, monday, 2),  # Columbus Day
-        _nth_weekday(year, 11, thursday, 4),  # Thanksgiving
-    ]
+def _minus(a: float | None, b: float | None) -> float | None:
+    return None if a is None or b is None else a - b
 
 
-@lru_cache(maxsize=None)
-def _dates_near_a_holiday(year: int) -> frozenset:
-    # New Year's Day and its observed date reach across the year boundary.
-    holidays = [day for y in (year - 1, year, year + 1) for day in _federal_holidays(y)]
-    return frozenset(
-        holiday + timedelta(days=offset)
-        for holiday in holidays
-        for offset in range(-HOLIDAY_WINDOW_DAYS, HOLIDAY_WINDOW_DAYS + 1)
-    )
+def _over(a: float | None, b: float | None) -> float | None:
+    return None if a is None or not b else a / b
 
 
-def near_holiday_3d(day: date) -> int:
-    return int(day in _dates_near_a_holiday(day.year))
+def derive_features(
+    *,
+    departure: datetime,
+    carrier: str,
+    flight_number: int,
+    destination: str,
+    distance_miles: float | None,
+    arrival_minutes: int | None,
+    same_hour_carrier: int,
+    same_day: int,
+    weather: Conditions,
+) -> dict:
+    """The model's inputs. `departure` is local time at DFW."""
+    minutes = departure.hour * 60 + departure.minute
+    # Monday = 1 ... Sunday = 7, the BTS convention in the training data.
+    day_of_week = departure.isoweekday()
+    of_day = 2 * math.pi * minutes / (24 * 60)
+
+    speed, direction = weather.wind_speed_mps, weather.wind_dir_deg
+    calm = None if speed is None else int(speed == 0)
+    if calm:
+        along = cross = 0.0
+    elif speed is None or direction is None:
+        along = cross = None
+    else:
+        along = along_runway_wind_mps(speed, direction)
+        cross = cross_runway_wind_mps(speed, direction)
+
+    values = {
+        "is_weekend": int(day_of_week >= 6),
+        "scheduled_dep_minutes_since_midnight": minutes,
+        "carrier": carrier,
+        "distance_miles": distance_miles,
+        "weather_temp_c": weather.temp_c,
+        "weather_dewpoint_c": weather.dewpoint_c,
+        "weather_wind_dir_deg": direction,
+        "weather_wind_speed_mps": speed,
+        "weather_wind_gust_mps": weather.wind_gust_mps,
+        "weather_ceiling_m": weather.ceiling_m,
+        "weather_precip_mm": weather.precip_mm,
+        "weather_precip_period_h": weather.precip_period_h,
+        "weather_present_code": weather.present_code,
+        "scheduled_arrival_minutes_since_midnight": arrival_minutes,
+        "weather_wind_calm": calm,
+        "weather_dewpoint_spread_c": _minus(weather.temp_c, weather.dewpoint_c),
+        "weather_precip_rate_mm_per_h": _over(weather.precip_mm, weather.precip_period_h),
+        "weather_wind_along_runway_mps": along,
+        "weather_wind_cross_runway_mps": cross,
+        "dep_minute_of_day_sin": math.sin(of_day),
+        "dep_minute_of_day_cos": math.cos(of_day),
+        "month_cos": math.cos(2 * math.pi * departure.month / 12),
+        "dow_cos": math.cos(2 * math.pi * day_of_week / 7),
+        "sched_departures_same_hour_carrier": same_hour_carrier,
+        "sched_departures_same_day": same_day,
+        "carrier_flight": f"{carrier}_{flight_number}",
+        "route_carrier": f"{destination}_{carrier}",
+    }
+    return {name: values[name] for name in FEATURES}
 
 
 @lru_cache(maxsize=1)
@@ -159,6 +243,20 @@ def operating_carrier(flight_number: str) -> str:
     return lookup["numbers"].get(str(number)) or lookup["blocks"].get(str(number // 1000), brand)
 
 
+@lru_cache(maxsize=1)
+def _destination_lookup() -> dict:
+    return json.loads(DESTINATION_LOOKUP_PATH.read_text())
+
+
+def _distance_and_arrival(destination: str, arrival: datetime) -> tuple:
+    """Blank for a destination the training data never had, rather than a guess."""
+    known = _destination_lookup().get(destination)
+    if known is None:
+        return None, None
+    local = arrival.astimezone(ZoneInfo(known["timeZone"]))
+    return known["distanceMiles"], local.hour * 60 + local.minute
+
+
 def _object(parent: dict, key: str) -> dict:
     value = parent.get(key)
     if not isinstance(value, dict):
@@ -173,11 +271,12 @@ def _objects(parent: dict, key: str) -> list:
     return value
 
 
-def _number(parent: dict, key: str, minimum: float, maximum: float = math.inf) -> float:
+def _number(parent: dict, key: str, minimum: float, maximum: float = MAX_NUMBER) -> float:
     value = parent.get(key)
-    # bool is an int in Python, and json.loads accepts NaN.
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or math.isnan(value):
+    # bool is an int in Python.
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise InvalidInput(f"{key} must be a number")
+    # json.loads accepts NaN, Infinity and integers no float can hold. All fail here.
     if not minimum <= value <= maximum:
         raise InvalidInput(f"{key} is out of range")
     return value
@@ -197,16 +296,45 @@ def _text(parent: dict, key: str, pattern: str) -> str:
     return value
 
 
-def _departure_time(flight: dict) -> datetime:
-    value = _text(flight, "scheduledDeparture", r"\d{4}-\d{2}-\d{2}T.+")
+def _time(flight: dict, key: str) -> datetime:
+    # This century only: years near 1 and 9999 overflow when converted to local time.
+    value = _text(flight, key, r"20\d{2}-\d{2}-\d{2}T.+")
     try:
         # fromisoformat only accepts a trailing Z from Python 3.11.
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError:
-        raise InvalidInput("scheduledDeparture is not valid") from None
+        raise InvalidInput(f"{key} is not valid") from None
     if parsed.tzinfo is None:
-        raise InvalidInput("scheduledDeparture must include a UTC offset")
+        raise InvalidInput(f"{key} must include a UTC offset")
     return parsed
+
+
+def _flight_numbers(schedule: dict, key: str) -> list:
+    value = schedule.get(key)
+    if not isinstance(value, list) or len(value) > MAX_SAME_HOUR_FLIGHTS:
+        raise InvalidInput(f"{key} must be a list of at most {MAX_SAME_HOUR_FLIGHTS} flight numbers")
+    if not all(isinstance(item, str) and re.fullmatch(FLIGHT_NUMBER, item) for item in value):
+        raise InvalidInput(f"{key} is not valid")
+    return value
+
+
+def _conditions(reading: dict, present_code: str, wind_kph: float, wind_degree: float) -> Conditions:
+    """A WeatherAPI reading, restated the way NOAA reports it."""
+    speed = wind_kph / KPH_PER_MPS
+    gust = _number(reading, "gust_kph", 0) / KPH_PER_MPS
+    calm = speed < CALM_BELOW_MPS
+    return Conditions(
+        temp_c=_number(reading, "temp_c", -90, 60),
+        dewpoint_c=_number(reading, "dewpoint_c", -90, 60),
+        wind_dir_deg=None if calm else (round(wind_degree / 10) * 10) % 360 or 360,
+        wind_speed_mps=0.0 if calm else speed,
+        wind_gust_mps=gust if gust >= MIN_GUST_MPS else None,
+        # WeatherAPI has no cloud ceiling. Leaving it blank cost no measurable accuracy.
+        ceiling_m=None,
+        precip_mm=_number(reading, "precip_mm", 0),
+        precip_period_h=PRECIP_PERIOD_H,
+        present_code=present_code,
+    )
 
 
 def _pick_reading(weather: dict, departure: datetime) -> tuple:
@@ -240,15 +368,22 @@ def build_model_input(body: dict) -> ModelInput:
 
     if _text(flight, "origin", r"[A-Z]{3}") != SUPPORTED_ORIGIN:
         raise InvalidInput(f"The model only covers {SUPPORTED_ORIGIN} departures")
-    carrier = operating_carrier(_text(flight, "flightNumber", r"[A-Z0-9]{2}\d{1,4}"))
+    flight_number = _text(flight, "flightNumber", FLIGHT_NUMBER)
+    carrier = operating_carrier(flight_number)
     destination = _text(flight, "destination", r"[A-Z]{3}")
-    departure = _departure_time(flight)
-    local_day = departure.astimezone(LOCAL_TZ).date()
+    departure = _time(flight, "scheduledDeparture")
+    distance_miles, arrival_minutes = _distance_and_arrival(
+        destination, _time(flight, "scheduledArrival")
+    )
 
-    same_hour = _count(schedule, "departuresSameHour")
     same_day = _count(schedule, "departuresSameDay")
-    if same_hour > same_day:
-        raise InvalidInput("departuresSameHour cannot exceed departuresSameDay")
+    same_hour = _flight_numbers(schedule, "sameHourFlightNumbers")
+    if len(same_hour) > same_day:
+        raise InvalidInput("sameHourFlightNumbers cannot outnumber departuresSameDay")
+    # The training counts include the flight itself, which a listing may leave out.
+    same_hour_carrier = sum(
+        operating_carrier(number) == carrier for number in {*same_hour, flight_number}
+    )
 
     kind, reading_epoch, reading = _pick_reading(weather, departure)
     condition = _object(reading, "condition")
@@ -259,17 +394,19 @@ def build_model_input(body: dict) -> ModelInput:
     wind_kph = _number(reading, "wind_kph", 0)
     wind_degree = _number(reading, "wind_degree", 0, 360)
 
-    features = {
-        "near_holiday_3d": near_holiday_3d(local_day),
-        # Monday = 1 ... Sunday = 7, the BTS convention in the training data.
-        "day_of_week": local_day.isoweekday(),
-        "weather_present_code": CONDITION_TO_PRESENT_CODE[condition_code],
-        "weather_wind_cross_runway_mps": cross_runway_wind_mps(wind_kph / KPH_PER_MPS, wind_degree),
-        "sched_departures_same_hour": same_hour,
-        "sched_departures_same_day": same_day,
-        "carrier": carrier,
-        "destination": destination,
-    }
+    features = derive_features(
+        departure=departure.astimezone(LOCAL_TZ),
+        carrier=carrier,
+        flight_number=int(flight_number[2:]),
+        destination=destination,
+        distance_miles=distance_miles,
+        arrival_minutes=arrival_minutes,
+        same_hour_carrier=same_hour_carrier,
+        same_day=same_day,
+        weather=_conditions(
+            reading, CONDITION_TO_PRESENT_CODE[condition_code], wind_kph, wind_degree
+        ),
+    )
     return ModelInput(
         features=features,
         reading={

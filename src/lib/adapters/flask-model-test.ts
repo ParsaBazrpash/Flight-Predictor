@@ -24,7 +24,7 @@ const MIN_LEAD_MS = 30 * 60 * 1000;
 
 type ModelFlight = Pick<
   Flight,
-  "flightNumber" | "origin" | "destination" | "scheduledDeparture"
+  "flightNumber" | "origin" | "destination" | "scheduledDeparture" | "scheduledArrival"
 >;
 
 /** Saturday 5:30 PM at DFW, in the sample forecast's rain. Not a real flight. */
@@ -33,10 +33,20 @@ const SAMPLE_FLIGHT: ModelFlight = {
   origin: ORIGIN,
   destination: "ORD",
   scheduledDeparture: "2026-11-07T23:30:00Z",
+  scheduledArrival: "2026-11-08T01:55:00Z",
 };
 
-/** Medians for a 2025 Saturday in the training data (same hour: the 17:00 hour). */
-const SAMPLE_SCHEDULE: ScheduleCounts = { departuresSameHour: 42, departuresSameDay: 812 };
+/** The 17:00 hour of Saturday 2025-08-09 in the training data, plus the sample flight. */
+const SAMPLE_SCHEDULE: ScheduleCounts = {
+  departuresSameDay: 807,
+  sameHourFlightNumbers: [
+    "AA1234", "AA1076", "AA1155", "AA1351", "AA1607", "AA1868", "AA1890", "AA2009", "AA2153",
+    "AA2186", "AA2206", "AA2267", "AA2360", "AA2767", "AA2812", "AA3006", "AA3025", "AA3036",
+    "AA3042", "AA3664", "AA3833", "AA3841", "AA4060", "AA472", "AA4886", "AA499", "AA5477",
+    "AA5555", "AA558", "AA618", "AA651", "AA685", "AA789", "AA790", "AA884", "AA979", "DL1329",
+    "DL32", "F93277", "UA1240", "UA1609",
+  ],
+};
 
 export const ModelTestRequest = z.object({ source: z.enum(["sample", "live"]) });
 type ModelTestSource = z.infer<typeof ModelTestRequest>["source"];
@@ -53,8 +63,8 @@ const ModelResult = z.object({
     windKph: z.number().min(0),
     windDegree: z.number().min(0).max(360),
   }),
-  /** The exact inputs the model received, in the order it was fitted on. */
-  features: z.record(z.string(), z.union([z.string(), z.number()])),
+  /** The exact inputs the model received, in the order it was fitted on. Null is blank. */
+  features: z.record(z.string(), z.union([z.string(), z.number(), z.null()])),
 });
 
 interface ModelTestInput {
@@ -133,6 +143,7 @@ export function createFlaskModelTest(
             origin: flight.origin,
             destination: flight.destination,
             scheduledDeparture: flight.scheduledDeparture,
+            scheduledArrival: flight.scheduledArrival,
           },
           schedule,
           weather,

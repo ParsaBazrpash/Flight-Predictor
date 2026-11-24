@@ -6,12 +6,13 @@ chance of a 15+ minute departure delay.
 | File | What it is |
 |---|---|
 | `app.py` | The API endpoints |
-| `features.py` | Turns API data into the eight model inputs |
-| `model/delay_model.py` | The model, as generated pure Python. Don't edit it |
+| `features.py` | Turns API data into the 27 model inputs |
+| `model/delay_model.py` | The model, as generated pure Python (18 MB). Don't edit it |
 | `model/carrier_lookup.json` | Who flies each AA flight number. Also generated |
+| `model/destination_lookup.json` | Distance and time zone of each destination. Also generated |
 
-Training and the tests live outside this repo, in `../../model-training/`, next to the
-notebook and the dataset.
+The installer that generates `model/`, and the tests, live outside this repo, in
+`../../model-training/`, next to the dataset.
 
 ## Run it
 
@@ -41,15 +42,20 @@ Flask doesn't reload on its own, so restart it after changing anything here.
     "origin": "DFW",                              // the only origin accepted
     "flightNumber": "AA1234",                     // the operating carrier comes from this
     "destination": "ORD",
-    "scheduledDeparture": "2026-11-07T23:30:00Z"  // must carry a UTC offset
+    "scheduledDeparture": "2026-11-07T23:30:00Z", // must carry a UTC offset
+    "scheduledArrival": "2026-11-08T01:55:00Z"    // so must this
   },
-  "schedule": { "departuresSameHour": 42, "departuresSameDay": 812 },
+  "schedule": {
+    "departuresSameDay": 812,
+    "sameHourFlightNumbers": ["AA1234", "AA3457"] // same DFW hour, all airlines
+  },
   "weather": { /* forecast.json, exactly as WeatherAPI.com returns it */ }
 }
 ```
 
 The response carries `delayProbability`, `modelVersion`, `generatedAt`,
-`weatherReading` (the reading used) and `features` (the exact model inputs).
+`weatherReading` (the reading used) and `features` (the exact model inputs, `null` where
+one is blank).
 
 Errors use the app's `{error: {code, message}}` shape: `VALIDATION_ERROR` (400),
 `FORECAST_OUT_OF_RANGE` (404), `PREDICTION_UNAVAILABLE` (503).
@@ -58,13 +64,25 @@ Errors use the app's `{error: {code, message}}` shape: `VALIDATION_ERROR` (400),
 
 | Feature | Source | How |
 |---|---|---|
+| `weather_temp_c`, `weather_dewpoint_c`, `weather_dewpoint_spread_c` | WeatherAPI `temp_c`, `dewpoint_c` | As is, and the difference |
 | `weather_present_code` | WeatherAPI `condition.code` | Mapped to the NOAA code the model saw; table in `features.py` |
-| `weather_wind_cross_runway_mps` | WeatherAPI `wind_kph`, `wind_degree` | `speed × \|sin(direction − 170°)\|`, relative to runway 17/35 |
-| `day_of_week` | Flight departure | Local day, Monday = 1 |
-| `near_holiday_3d` | Flight departure | Within 3 days of a U.S. federal holiday |
-| `destination` | Flight | As is |
-| `carrier` | Flight number | AA numbers go through `model/carrier_lookup.json`, because flight APIs label regional flights AA; other brands keep their own code |
-| `sched_departures_same_hour`, `sched_departures_same_day` | AeroDataBox listing, counted in `src/lib/schedule-counts.ts` | Sent in `schedule`. The sample run sends medians for a 2025 Saturday instead |
+| `weather_wind_speed_mps`, `weather_wind_calm` | WeatherAPI `wind_kph` | Under 1.5 m/s is calm, recorded as 0, as NOAA does |
+| `weather_wind_dir_deg` | WeatherAPI `wind_degree` | Nearest ten degrees, north is 360; blank when calm |
+| `weather_wind_gust_mps` | WeatherAPI `gust_kph` | Blank below 7.2 m/s, the lowest gust NOAA reports |
+| `weather_wind_along_runway_mps`, `weather_wind_cross_runway_mps` | WeatherAPI `wind_kph`, `wind_degree` | Components relative to runway 17/35 (170°), unsigned |
+| `weather_precip_mm`, `weather_precip_period_h`, `weather_precip_rate_mm_per_h` | WeatherAPI `precip_mm` | Period is always 1 hour |
+| `weather_ceiling_m` | None | Always blank; WeatherAPI has no ceiling |
+| `is_weekend`, `month_cos`, `dow_cos` | Flight departure | DFW date. `cos(2π × month / 12)`, `cos(2π × weekday / 7)`, Monday = 1 |
+| `scheduled_dep_minutes_since_midnight`, `dep_minute_of_day_sin`, `dep_minute_of_day_cos` | Flight departure | DFW local time |
+| `scheduled_arrival_minutes_since_midnight` | Flight arrival | Local time at the destination, by `model/destination_lookup.json` |
+| `distance_miles` | Destination | `model/destination_lookup.json` |
+| `carrier`, `carrier_flight`, `route_carrier` | Flight number, destination | AA numbers go through `model/carrier_lookup.json`, because flight APIs label regional flights AA; other brands keep their own code |
+| `sched_departures_same_hour_carrier` | AeroDataBox listing | Flights that hour by the same operating airline, this flight included |
+| `sched_departures_same_day` | AeroDataBox listing, counted in `src/lib/schedule-counts.ts` | Sent in `schedule` |
+
+The model accepts blanks. On 2025 flights with weather, a blank ceiling changed ROC AUC by
+less than 0.001 overall and by 0.002 when any weather code was reported. A destination the
+model never saw leaves distance and arrival blank.
 
 The weather reading is current conditions if departure is within an hour of the
 response's `localtime_epoch`, otherwise the forecast hour containing departure. This

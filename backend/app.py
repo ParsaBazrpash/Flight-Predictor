@@ -32,9 +32,14 @@ NUMERIC_INPUTS = [name for name in FEATURES if name not in CATEGORICAL_FEATURES]
 CATEGORICAL_INPUTS = [name for name in FEATURES if name in CATEGORICAL_FEATURES]
 
 
+def _number_or_blank(value) -> float:
+    # The model reads NaN as blank. Features keep None, since NaN is not valid JSON.
+    return math.nan if value is None else float(value)
+
+
 def delay_probability(features: dict) -> float:
     score = apply_catboost_model(
-        [float(features[name]) for name in NUMERIC_INPUTS],
+        [_number_or_blank(features[name]) for name in NUMERIC_INPUTS],
         [str(features[name]) for name in CATEGORICAL_INPUTS],
     )
     return 1 / (1 + math.exp(-score))

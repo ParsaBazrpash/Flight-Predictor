@@ -1,7 +1,7 @@
 /**
- * Scheduled-departure counts, defined the way the delay model was trained on them:
- * BTS records, so domestic flights by reporting airlines, grouped by scheduled DFW
- * time. Cancelled flights count. Fed a domestic listing from the flight provider, the
+ * What the delay model needs to know about the day's schedule, defined the way it was
+ * trained: BTS records, so domestic flights by reporting airlines, grouped by scheduled
+ * DFW time. Cancelled flights count. Fed a domestic listing from the flight provider, the
  * one full day checked gave 886 against a same-weekday median of 885 in 2025; without
  * the filters, counts ran about 23% high.
  */
@@ -36,19 +36,25 @@ function dfwParts(time: string | number) {
 export const dfwDate = (time: string | number) => dfwParts(time).date;
 
 export interface ScheduleCounts {
-  departuresSameHour: number;
   departuresSameDay: number;
+  /**
+   * The model counts these per operating airline. Only the backend knows who operates
+   * an AA number, so it gets the numbers rather than a count.
+   */
+  sameHourFlightNumbers: string[];
 }
 
-/** Counts `flights` (domestic DFW departures) sharing the local day and hour of `at`. */
+/** Reads `flights` (domestic DFW departures) sharing the local day and hour of `at`. */
 export function scheduleCounts(flights: Flight[], at: string): ScheduleCounts {
   const target = dfwParts(at);
   const sameDay = flights
     .filter((flight) => TRAINING_CARRIERS.has(flight.flightNumber.slice(0, 2)))
-    .map((flight) => dfwParts(flight.scheduledDeparture))
+    .map((flight) => ({ ...dfwParts(flight.scheduledDeparture), number: flight.flightNumber }))
     .filter(({ date }) => date === target.date);
   return {
-    departuresSameHour: sameDay.filter(({ hour }) => hour === target.hour).length,
     departuresSameDay: sameDay.length,
+    sameHourFlightNumbers: sameDay
+      .filter(({ hour }) => hour === target.hour)
+      .map(({ number }) => number),
   };
 }

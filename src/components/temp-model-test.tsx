@@ -151,21 +151,24 @@ function ModelTestResult({ data: { source, flight, result } }: { data: ModelTest
         </dl>
       </div>
 
-      <div>
+      <div className="min-w-0">
         <h3 className="text-xs text-ink-muted">Inputs the model received</h3>
         <dl className="mt-1 divide-y divide-border-hairline text-sm">
           {Object.entries(result.features).map(([name, value]) => (
             <div key={name} className="flex items-baseline justify-between gap-4 py-1.5">
               <dt className="min-w-0 break-words text-ink-secondary">{name}</dt>
-              <dd className="tabular-nums">
-                {typeof value === "number" && !Number.isInteger(value) ? value.toFixed(2) : value}
-              </dd>
+              <dd className="tabular-nums">{formatInput(value)}</dd>
             </div>
           ))}
         </dl>
       </div>
     </div>
   );
+}
+
+function formatInput(value: string | number | null) {
+  if (value === null) return "Not available";
+  return typeof value === "number" && !Number.isInteger(value) ? value.toFixed(2) : value;
 }
 
 function formatDfwTime(iso: string, extra: Intl.DateTimeFormatOptions = {}) {
