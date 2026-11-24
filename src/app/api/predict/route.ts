@@ -2,6 +2,7 @@
 import { NextResponse } from "next/server";
 import { PredictRequest } from "@/lib/contracts";
 import { fail, parseBody, upstreamFailure } from "@/lib/http";
+import { FlightNotCoveredError } from "@/lib/ports";
 import { flights, predictionLog, predictions } from "@/lib/services";
 
 export async function POST(request: Request) {
@@ -44,6 +45,9 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ kind: "prediction" as const, prediction });
   } catch (cause) {
+    if (cause instanceof FlightNotCoveredError) {
+      return fail("PREDICTION_UNAVAILABLE", cause.message, 404);
+    }
     return upstreamFailure(
       "predict.generate",
       cause,

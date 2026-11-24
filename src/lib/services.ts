@@ -4,7 +4,7 @@
  * Swapping the mocks for real providers happens here and nowhere else.
  */
 import { createAeroDataBoxFlights } from "./adapters/aerodatabox";
-import { createFlaskModelTest } from "./adapters/flask-model-test"; // TEMP-MODEL-TEST
+import { createDayListings, createFlaskModel } from "./adapters/flask-model";
 import { createWeatherApi } from "./adapters/weatherapi";
 import {
   mockFlights,
@@ -37,7 +37,6 @@ export const flights: FlightRepository = restrictOrigins(
   SERVICE_AREA.origins,
   SERVICE_AREA.originLabel,
 );
-export const predictions: PredictionService = mockPredictions;
 export const history: HistoryRepository = mockHistory;
 export const predictionLog: PredictionLog = mockPredictionLog;
 
@@ -47,10 +46,12 @@ const weatherApiKey = process.env.WEATHERAPI_KEY;
 const weatherApi = weatherApiKey ? createWeatherApi(weatherApiKey) : null;
 export const weather: WeatherRepository | null = weatherApi;
 
-// TEMP-MODEL-TEST — the temporary test panel's Flask service. `predictions` above
-// stays mocked until the model can fill the UC2 Prediction. On Vercel, MODEL_API_URL
-// comes from the service binding in vercel.json; the default is for a local `flask run`.
-export const modelTest = createFlaskModelTest(
-  process.env.MODEL_API_URL || "http://localhost:5001",
-  aeroDataBoxKey && weatherApi ? { flights, weather: weatherApi } : undefined,
-);
+// The Flask model service. On Vercel, MODEL_API_URL comes from the service binding in
+// vercel.json; the default is for a local `flask run`.
+const modelUrl = process.env.MODEL_API_URL || "http://localhost:5001";
+const dayListings = createDayListings(flights);
+
+// Mock predictions only ever go with mock flights. On real ones they would pass for real.
+export const predictions: PredictionService = aeroDataBoxKey
+  ? createFlaskModel(modelUrl, dayListings, weatherApi)
+  : mockPredictions;
