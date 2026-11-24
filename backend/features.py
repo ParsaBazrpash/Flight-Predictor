@@ -62,6 +62,8 @@ LOCAL_TZ = ZoneInfo("America/Chicago")
 # Runway 17/35. Reproduces the notebook's crosswind values to six decimals.
 RUNWAY_HEADING_DEG = 170
 NO_WEATHER = "none"
+# What the training data holds when there is no weather at all.
+WEATHER_BLANK = "no_weather_data"
 
 # How NOAA reports wind, which WeatherAPI does not follow: winds under 3 knots are
 # recorded as calm, with no direction; direction is in tens of degrees, with north
@@ -73,8 +75,8 @@ PRECIP_PERIOD_H = 1
 
 # More than DFW has ever scheduled in an hour.
 MAX_SAME_HOUR_FLIGHTS = 300
-# Above any real input, epoch seconds included.
-MAX_NUMBER = 1e12
+# Above any real input, epoch seconds this century included.
+MAX_NUMBER = 4e9
 
 FLIGHT_NUMBER = r"[A-Z0-9]{2}\d{1,4}"
 
@@ -122,14 +124,11 @@ class InvalidInput(ValueError):
     """The caller's request is at fault. The message is safe to return."""
 
 
-class ForecastOutOfRange(Exception):
-    """The departure is beyond the forecast. An expected outcome, not a failure."""
-
-
 @dataclass(frozen=True)
 class ModelInput:
     features: dict
-    reading: dict
+    # None when there is no weather for the departure.
+    reading: dict | None
 
 
 def cross_runway_wind_mps(speed_mps: float, direction_deg: float) -> float:
@@ -149,6 +148,9 @@ class Conditions:
     precip_mm: float | None
     precip_period_h: float | None
     present_code: str
+
+
+NO_CONDITIONS = Conditions(None, None, None, None, None, None, None, None, WEATHER_BLANK)
 
 
 def along_runway_wind_mps(speed_mps: float, direction_deg: float) -> float:
@@ -171,11 +173,11 @@ def derive_features(
     destination: str,
     distance_miles: float | None,
     arrival_minutes: int | None,
-    same_hour_carrier: int,
-    same_day: int,
+    same_hour_carrier: int | None,
+    same_day: int | None,
     weather: Conditions,
 ) -> dict:
-    """The model's inputs. `departure` is local time at DFW."""
+    """The model's inputs, None where blank. `departure` is local time at DFW."""
     minutes = departure.hour * 60 + departure.minute
     # Monday = 1 ... Sunday = 7, the BTS convention in the training data.
     day_of_week = departure.isoweekday()
@@ -318,30 +320,67 @@ def _flight_numbers(schedule: dict, key: str) -> list:
     return value
 
 
-def _conditions(reading: dict, present_code: str, wind_kph: float, wind_degree: float) -> Conditions:
-    """A WeatherAPI reading, restated the way NOAA reports it."""
-    speed = wind_kph / KPH_PER_MPS
-    gust = _number(reading, "gust_kph", 0) / KPH_PER_MPS
-    calm = speed < CALM_BELOW_MPS
-    return Conditions(
-        temp_c=_number(reading, "temp_c", -90, 60),
-        dewpoint_c=_number(reading, "dewpoint_c", -90, 60),
-        wind_dir_deg=None if calm else (round(wind_degree / 10) * 10) % 360 or 360,
-        wind_speed_mps=0.0 if calm else speed,
-        wind_gust_mps=gust if gust >= MIN_GUST_MPS else None,
-        # WeatherAPI has no cloud ceiling. Leaving it blank cost no measurable accuracy.
-        ceiling_m=None,
-        precip_mm=_number(reading, "precip_mm", 0),
-        precip_period_h=PRECIP_PERIOD_H,
-        present_code=present_code,
+def _optional_number(parent: dict, key: str, minimum: float, maximum: float = MAX_NUMBER):
+    """Blank when the provider left it out. Still refused when it is nonsense."""
+    return None if parent.get(key) is None else _number(parent, key, minimum, maximum)
+
+
+def _condition(reading: dict) -> tuple:
+    """WeatherAPI's condition code and wording, None and empty when it left them out."""
+    condition = reading.get("condition")
+    if not isinstance(condition, dict):
+        return None, ""
+    code, text = condition.get("code"), condition.get("text")
+    return (
+        code if isinstance(code, (int, float)) else None,
+        text.strip() if isinstance(text, str) else "",
     )
 
 
-def _pick_reading(weather: dict, departure: datetime) -> tuple:
+def _conditions(reading: dict) -> Conditions:
+    """A WeatherAPI reading, restated the way NOAA reports it."""
+    wind_kph = _optional_number(reading, "wind_kph", 0)
+    degree = _optional_number(reading, "wind_degree", 0, 360)
+    gust_kph = _optional_number(reading, "gust_kph", 0)
+    precip_mm = _optional_number(reading, "precip_mm", 0)
+
+    speed = None if wind_kph is None else wind_kph / KPH_PER_MPS
+    gust = None if gust_kph is None else gust_kph / KPH_PER_MPS
+    calm = speed is not None and speed < CALM_BELOW_MPS
+    return Conditions(
+        temp_c=_optional_number(reading, "temp_c", -90, 60),
+        dewpoint_c=_optional_number(reading, "dewpoint_c", -90, 60),
+        wind_dir_deg=None if calm or degree is None else (round(degree / 10) * 10) % 360 or 360,
+        wind_speed_mps=0.0 if calm else speed,
+        wind_gust_mps=gust if gust is not None and gust >= MIN_GUST_MPS else None,
+        # WeatherAPI has no cloud ceiling. Leaving it blank cost no measurable accuracy.
+        ceiling_m=None,
+        precip_mm=precip_mm,
+        precip_period_h=None if precip_mm is None else PRECIP_PERIOD_H,
+        # An unknown code is blank, not "none": that would claim there was no weather.
+        present_code=CONDITION_TO_PRESENT_CODE.get(_condition(reading)[0], WEATHER_BLANK),
+    )
+
+
+def _describe(kind: str, epoch: float, reading: dict) -> dict:
+    """The reading for display. Fields the provider left out are None."""
+    code, text = _condition(reading)
+    return {
+        "kind": kind,
+        "time": datetime.fromtimestamp(epoch, timezone.utc).isoformat().replace("+00:00", "Z"),
+        "conditionCode": code if code in CONDITION_TO_PRESENT_CODE else None,
+        "conditionText": text,
+        "windKph": reading.get("wind_kph"),
+        "windDegree": reading.get("wind_degree"),
+    }
+
+
+def _pick_reading(weather: dict, departure: datetime) -> tuple | None:
     """
     Current conditions, or the forecast hour containing the departure. Same rule
     as adapters/weatherapi.ts, so the model reads what the weather tile shows.
     "Now" comes from the response itself: that is when the forecast was issued.
+    None when the departure is beyond the forecast.
     """
     now = _number(_object(weather, "location"), "localtime_epoch", 0)
     at = int(departure.timestamp())
@@ -354,17 +393,16 @@ def _pick_reading(weather: dict, departure: datetime) -> tuple:
         for hour in _objects(day, "hour"):
             if hour.get("time_epoch") == target:
                 return "forecast", target, hour
-    raise ForecastOutOfRange("Forecast not available for this departure time.")
+    return None
 
 
 def build_model_input(body: dict) -> ModelInput:
     """
     Expects {flight, schedule, weather}, where weather is a forecast.json response
-    exactly as WeatherAPI.com returns it. Unknown fields are ignored.
+    exactly as WeatherAPI.com returns it. Unknown fields are ignored. Schedule and
+    weather may be null: the model scores the flight with those inputs blank.
     """
     flight = _object(body, "flight")
-    schedule = _object(body, "schedule")
-    weather = _object(body, "weather")
 
     if _text(flight, "origin", r"[A-Z]{3}") != SUPPORTED_ORIGIN:
         raise InvalidInput(f"The model only covers {SUPPORTED_ORIGIN} departures")
@@ -376,23 +414,21 @@ def build_model_input(body: dict) -> ModelInput:
         destination, _time(flight, "scheduledArrival")
     )
 
-    same_day = _count(schedule, "departuresSameDay")
-    same_hour = _flight_numbers(schedule, "sameHourFlightNumbers")
-    if len(same_hour) > same_day:
-        raise InvalidInput("sameHourFlightNumbers cannot outnumber departuresSameDay")
-    # The training counts include the flight itself, which a listing may leave out.
-    same_hour_carrier = sum(
-        operating_carrier(number) == carrier for number in {*same_hour, flight_number}
-    )
+    same_day = same_hour_carrier = None
+    if body.get("schedule") is not None:
+        schedule = _object(body, "schedule")
+        same_day = _count(schedule, "departuresSameDay")
+        same_hour = _flight_numbers(schedule, "sameHourFlightNumbers")
+        if len(same_hour) > same_day:
+            raise InvalidInput("sameHourFlightNumbers cannot outnumber departuresSameDay")
+        # The training counts include the flight itself, which a listing may leave out.
+        same_hour_carrier = sum(
+            operating_carrier(number) == carrier for number in {*same_hour, flight_number}
+        )
 
-    kind, reading_epoch, reading = _pick_reading(weather, departure)
-    condition = _object(reading, "condition")
-    condition_code = _number(condition, "code", 0)
-    if condition_code not in CONDITION_TO_PRESENT_CODE:
-        # Guessing "no weather" here would be a silent wrong answer.
-        raise InvalidInput("Unknown weather condition code")
-    wind_kph = _number(reading, "wind_kph", 0)
-    wind_degree = _number(reading, "wind_degree", 0, 360)
+    picked = None
+    if body.get("weather") is not None:
+        picked = _pick_reading(_object(body, "weather"), departure)
 
     features = derive_features(
         departure=departure.astimezone(LOCAL_TZ),
@@ -403,20 +439,6 @@ def build_model_input(body: dict) -> ModelInput:
         arrival_minutes=arrival_minutes,
         same_hour_carrier=same_hour_carrier,
         same_day=same_day,
-        weather=_conditions(
-            reading, CONDITION_TO_PRESENT_CODE[condition_code], wind_kph, wind_degree
-        ),
+        weather=NO_CONDITIONS if picked is None else _conditions(picked[2]),
     )
-    return ModelInput(
-        features=features,
-        reading={
-            "kind": kind,
-            "time": datetime.fromtimestamp(reading_epoch, timezone.utc)
-            .isoformat()
-            .replace("+00:00", "Z"),
-            "conditionCode": int(condition_code),
-            "conditionText": str(condition.get("text") or "").strip(),
-            "windKph": wind_kph,
-            "windDegree": wind_degree,
-        },
-    )
+    return ModelInput(features=features, reading=None if picked is None else _describe(*picked))

@@ -12,8 +12,7 @@ npm run dev      # http://localhost:3000
 ```
 
 Without `AERODATABOX_API_KEY`, flight search and predictions are built-in mocks. With it,
-predictions also need `WEATHERAPI_KEY` and the Flask service running; without them the app
-says predictions are unavailable.
+predictions need the Flask service running, and use weather only with `WEATHERAPI_KEY`.
 
 The Flask model service runs separately; see [`backend/README.md`](backend/README.md).
 On Vercel the two deploy as one project with Flask kept private; see `vercel.json`.
@@ -31,7 +30,7 @@ On Vercel the two deploy as one project with Flask kept private; see `vercel.jso
 | `src/lib/service-area.ts` | UC1 | Service area: Dallas (DFW, DAL) departures to U.S. destinations. Enforced server-side; the UI's fixed "From" field reads it too. |
 | `src/lib/services.ts` | all | Composition root — swap adapters here, nowhere else. |
 | `src/app/api/flights/search` | UC1 | Handler real; live data with a key, mocked without. |
-| `src/app/api/predict` | UC2, UC4 | Handler real (incl. departed-flight and logging paths). Uses the Flask model when `AERODATABOX_API_KEY` is set, mock predictions with mock flights otherwise. DFW departures within the 3-day forecast only. |
+| `src/app/api/predict` | UC2, UC4 | Handler real (incl. departed-flight and logging paths). Uses the Flask model when `AERODATABOX_API_KEY` is set, mock predictions with mock flights otherwise. DFW departures only. Predicts with whatever inputs it can get. |
 | `src/app/api/history` | UC3 | Handler real, aggregates mocked. |
 | `src/app/api/weather` | §1 context | `GET ?airport=DFW[&at=ISO]` — current conditions, or the forecast for `at`; 404 when there is no U.S. report or `at` is beyond the forecast window. |
 | `src/components/weather-panel.tsx` | §1 context | Departure/arrival weather tiles. Context only, never shown as a prediction factor. |

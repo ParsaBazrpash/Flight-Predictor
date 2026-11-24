@@ -76,6 +76,25 @@ export const PredictionExplanation = z.object({
 export type PredictionExplanation = z.infer<typeof PredictionExplanation>;
 
 /**
+ * The weather the model read: conditions now, or the forecast for the departure hour.
+ * Null where the provider left a field out.
+ */
+export const WeatherReading = z.object({
+  kind: z.enum(["current", "forecast"]),
+  time: z.iso.datetime(),
+  /** WeatherAPI's condition code and its wording. */
+  conditionCode: z.number().int().nullable(),
+  conditionText: z.string(),
+  windKph: z.number().min(0).nullable(),
+  windDegree: z.number().min(0).max(360).nullable(),
+});
+export type WeatherReading = z.infer<typeof WeatherReading>;
+
+/** A model's inputs by its own names, in the order it was fitted on. Null is blank. */
+export const ModelInputs = z.record(z.string(), z.union([z.string(), z.number(), z.null()]));
+export type ModelInputs = z.infer<typeof ModelInputs>;
+
+/**
  * UC2 — the four predicted quantities.
  *
  * Only the delay probability is required, because it is all the delay model gives.
@@ -84,12 +103,20 @@ export type PredictionExplanation = z.infer<typeof PredictionExplanation>;
 export const Prediction = z.object({
   predictionId: z.string(),
   flightId: z.string(),
+  /** Chance of departing 15 or more minutes late. */
   delayProbability: Probability,
   /** Only present when a delay is predicted. */
   expectedDelayMinutes: z.number().min(0).optional(),
   cancellationProbability: Probability.optional(),
   diversionProbability: Probability.optional(),
   explanation: PredictionExplanation,
+  /**
+   * What the model was given, when the service reports it. Not an explanation: it does
+   * not say how much any input mattered, so never present it as factors (UC4, UC5).
+   * `weatherReading` is absent when there was no weather for the departure.
+   */
+  weatherReading: WeatherReading.optional(),
+  inputs: ModelInputs.optional(),
   modelVersion: z.string(),
   generatedAt: z.iso.datetime(),
   /** True when served from cache during a connectivity failure (UC2 exception). */

@@ -2,19 +2,18 @@
  * The delay model, served by the Flask service in backend/. Implements
  * PredictionService (UC2).
  *
- * The model gives a delay probability and nothing else, so the rest of `Prediction`
- * is left out rather than filled in: UC4 and UC5 forbid an explanation the service
- * did not provide.
+ * The model predicts a delay probability and nothing else, so the other quantities and
+ * the explanation are left out rather than filled in: UC4 and UC5 forbid an explanation
+ * the service did not provide. Its inputs are passed on as inputs.
  */
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { Probability, type Flight } from "../contracts";
+import { ModelInputs, Probability, WeatherReading, type Flight } from "../contracts";
 import {
   FlightNotCoveredError,
   type FlightRepository,
   type PredictionService,
   type RawForecastSource,
-  type WeatherRepository,
 } from "../ports";
 import { dfwDate, scheduleCounts, type ScheduleCounts } from "../schedule-counts";
 import { fetchWithRetry } from "./fetch-with-retry";
@@ -31,8 +30,9 @@ export type ModelFlight = Pick<
 
 export interface ModelInput {
   flight: ModelFlight;
-  schedule: ScheduleCounts;
-  /** WeatherAPI's forecast.json, unmodified. */
+  /** Null when unknown. The model then scores the flight without it. */
+  schedule: ScheduleCounts | null;
+  /** WeatherAPI's forecast.json, unmodified, or null. */
   weather: unknown;
 }
 
@@ -40,16 +40,9 @@ const ModelResult = z.object({
   delayProbability: Probability,
   modelVersion: z.string(),
   generatedAt: z.iso.datetime(),
-  weatherReading: z.object({
-    kind: z.enum(["current", "forecast"]),
-    time: z.iso.datetime(),
-    conditionCode: z.number().int(),
-    conditionText: z.string(),
-    windKph: z.number().min(0),
-    windDegree: z.number().min(0).max(360),
-  }),
-  /** The exact inputs the model received, in the order it was fitted on. Null is blank. */
-  features: z.record(z.string(), z.union([z.string(), z.number(), z.null()])),
+  /** Null without weather for the departure, such as beyond the forecast. */
+  weatherReading: WeatherReading.nullable(),
+  features: ModelInputs,
 });
 export type ModelResult = z.infer<typeof ModelResult>;
 
@@ -102,12 +95,29 @@ export function createDayListings(flights: FlightRepository): DayListings {
   };
 }
 
+/** An input the prediction can go ahead without. The reason it is missing is logged. */
+async function orNull<T>(input: string, load: Promise<T>): Promise<T | null> {
+  try {
+    return await load;
+  } catch (cause) {
+    console.error(`[flask-model] predicting without ${input}`, cause);
+    return null;
+  }
+}
+
 export function createFlaskModel(
   baseUrl: string,
   dayListings: DayListings,
-  /** Null without a WeatherAPI key, which leaves nothing to predict from. */
-  weather: (WeatherRepository & RawForecastSource) | null,
+  /** Null without a WeatherAPI key. */
+  weather: RawForecastSource | null,
 ): PredictionService {
+  async function schedule(flight: Flight): Promise<ScheduleCounts> {
+    const listing = await dayListings(dfwDate(flight.scheduledDeparture));
+    // An empty day is a failed listing, not a day without flights.
+    if (listing.length === 0) throw new Error("Empty departure listing");
+    return scheduleCounts(listing, flight.scheduledDeparture);
+  }
+
   return {
     async predict(flight) {
       if (flight.origin !== MODEL_ORIGIN) {
@@ -115,25 +125,23 @@ export function createFlaskModel(
           `Predictions are only available for flights departing ${MODEL_ORIGIN}.`,
         );
       }
-      if (!weather) throw new Error("Predictions need a weather provider key");
-
-      // Throws when the departure is beyond the forecast. Weather comes first because
-      // the listing spends quota, which a flight that cannot be predicted should not.
-      await weather.conditions(MODEL_ORIGIN, new Date(flight.scheduledDeparture));
-      const forecast = await weather.forecast(MODEL_ORIGIN);
-      if (!forecast) throw new Error(`No forecast for ${MODEL_ORIGIN}`);
-
-      const listing = await dayListings(dfwDate(flight.scheduledDeparture));
-      const schedule = scheduleCounts(listing, flight.scheduledDeparture);
-      // An empty day is a failed listing. The model would score it with confidence.
-      if (schedule.departuresSameDay === 0) throw new Error("Empty departure listing");
-
-      const result = await requestModel(baseUrl, { flight, schedule, weather: forecast });
+      // Together, so a slow provider costs its timeout once (NFR 2).
+      const [forecast, counts] = await Promise.all([
+        weather && orNull("weather", weather.forecast(MODEL_ORIGIN)),
+        orNull("schedule counts", schedule(flight)),
+      ]);
+      const result = await requestModel(baseUrl, {
+        flight,
+        schedule: counts,
+        weather: forecast,
+      });
       return {
         predictionId: randomUUID(),
         flightId: flight.id,
         delayProbability: result.delayProbability,
         explanation: {},
+        weatherReading: result.weatherReading ?? undefined,
+        inputs: result.features,
         modelVersion: result.modelVersion,
         generatedAt: result.generatedAt,
         cached: false,

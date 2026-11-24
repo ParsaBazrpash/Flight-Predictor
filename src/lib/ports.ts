@@ -55,8 +55,8 @@ export interface FlightRepository {
  */
 export interface PredictionService {
   /**
-   * Throws FlightNotCoveredError for a flight outside the model's scope,
-   * ForecastUnavailableError beyond the forecast it needs, and anything else on failure.
+   * Predicts with whatever inputs can be had. Throws FlightNotCoveredError for a flight
+   * outside the model's scope, and anything else when it cannot run at all.
    */
   predict(flight: Flight): Promise<Prediction>;
 }
@@ -89,7 +89,7 @@ export class ForecastUnavailableError extends Error {
 }
 
 /**
- * Airport weather — display context, not a model input.
+ * Airport weather for display. The model reads RawForecastSource instead.
  *
  * `at` omitted or near now → current conditions; otherwise the forecast for
  * that hour. Returns null when the provider has no report for the airport,

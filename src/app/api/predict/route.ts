@@ -2,7 +2,7 @@
 import { NextResponse } from "next/server";
 import { PredictRequest } from "@/lib/contracts";
 import { fail, parseBody, upstreamFailure } from "@/lib/http";
-import { FlightNotCoveredError, ForecastUnavailableError } from "@/lib/ports";
+import { FlightNotCoveredError } from "@/lib/ports";
 import { flights, predictionLog, predictions } from "@/lib/services";
 
 export async function POST(request: Request) {
@@ -47,9 +47,6 @@ export async function POST(request: Request) {
   } catch (cause) {
     if (cause instanceof FlightNotCoveredError) {
       return fail("PREDICTION_UNAVAILABLE", cause.message, 404);
-    }
-    if (cause instanceof ForecastUnavailableError) {
-      return fail("FORECAST_OUT_OF_RANGE", `No prediction yet. ${cause.message}`, 404);
     }
     return upstreamFailure(
       "predict.generate",

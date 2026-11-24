@@ -51,14 +51,15 @@ Flask doesn't reload on its own, so restart it after changing anything here.
   },
   "weather": { /* forecast.json, exactly as WeatherAPI.com returns it */ }
 }
+// schedule and weather may be null
 ```
 
 The response carries `delayProbability`, `modelVersion`, `generatedAt`,
-`weatherReading` (the reading used) and `features` (the exact model inputs, `null` where
-one is blank).
+`weatherReading` (the reading used, `null` when there was none) and `features` (the exact
+model inputs, `null` where one is blank).
 
 Errors use the app's `{error: {code, message}}` shape: `VALIDATION_ERROR` (400),
-`FORECAST_OUT_OF_RANGE` (404), `PREDICTION_UNAVAILABLE` (503).
+`PREDICTION_UNAVAILABLE` (503).
 
 ## Where each model input comes from
 
@@ -83,6 +84,18 @@ Errors use the app's `{error: {code, message}}` shape: `VALIDATION_ERROR` (400),
 The model accepts blanks. On 2025 flights with weather, a blank ceiling changed ROC AUC by
 less than 0.001 overall and by 0.002 when any weather code was reported. A destination the
 model never saw leaves distance and arrival blank.
+
+A flight is always scored with whatever it has (team decision). How far off that leaves it,
+on 2025 flights, of which 30% left late from January to August:
+
+| Missing | When | ROC AUC | Average prediction |
+|---|---|---|---|
+| Nothing | Within the forecast | 0.712 | 28% |
+| Weather | Beyond the 3-day forecast, or a WeatherAPI failure | 0.628 | 38% |
+| Schedule counts | An AeroDataBox failure | 0.655 | 10% |
+| Both | | 0.529 | 25% |
+
+Only 570 of 2.3 million training rows had no weather, and none had no counts.
 
 The weather reading is current conditions if departure is within an hour of the
 response's `localtime_epoch`, otherwise the forecast hour containing departure. This

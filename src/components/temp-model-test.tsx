@@ -6,7 +6,9 @@
  */
 import { useState } from "react";
 import type { ModelTestResponse } from "@/lib/adapters/flask-model-test";
+import { formatDfwTime } from "@/lib/format";
 import { formatPercent, riskBand } from "@/lib/risk";
+import { ModelInputList } from "./model-inputs";
 
 type Source = ModelTestResponse["source"];
 
@@ -133,15 +135,17 @@ function ModelTestResult({ data: { source, flight, result } }: { data: ModelTest
               {formatDfwTime(flight.scheduledDeparture, { minute: "2-digit" })}
             </dd>
           </div>
-          <div>
-            <dt className="text-xs text-ink-muted">
-              Weather reading used ({reading.kind}, {source === "live" ? "live" : "sample"})
-            </dt>
-            <dd>
-              {reading.conditionText} ({reading.conditionCode}), wind {reading.windKph} kph from{" "}
-              {reading.windDegree}°, {formatDfwTime(reading.time)}
-            </dd>
-          </div>
+          {reading && (
+            <div>
+              <dt className="text-xs text-ink-muted">
+                Weather reading used ({reading.kind}, {source === "live" ? "live" : "sample"})
+              </dt>
+              <dd>
+                {reading.conditionText} ({reading.conditionCode}), wind {reading.windKph} kph from{" "}
+                {reading.windDegree}°, {formatDfwTime(reading.time)}
+              </dd>
+            </div>
+          )}
           <div>
             <dt className="text-xs text-ink-muted">Model</dt>
             <dd>
@@ -153,32 +157,8 @@ function ModelTestResult({ data: { source, flight, result } }: { data: ModelTest
 
       <div className="min-w-0">
         <h3 className="text-xs text-ink-muted">Inputs the model received</h3>
-        <dl className="mt-1 divide-y divide-border-hairline text-sm">
-          {Object.entries(result.features).map(([name, value]) => (
-            <div key={name} className="flex items-baseline justify-between gap-4 py-1.5">
-              <dt className="min-w-0 break-words text-ink-secondary">{name}</dt>
-              <dd className="tabular-nums">{formatInput(value)}</dd>
-            </div>
-          ))}
-        </dl>
+        <ModelInputList inputs={result.features} />
       </div>
     </div>
   );
-}
-
-function formatInput(value: string | number | null) {
-  if (value === null) return "Not available";
-  return typeof value === "number" && !Number.isInteger(value) ? value.toFixed(2) : value;
-}
-
-function formatDfwTime(iso: string, extra: Intl.DateTimeFormatOptions = {}) {
-  return new Date(iso).toLocaleString(undefined, {
-    timeZone: "America/Chicago",
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    timeZoneName: "short",
-    ...extra,
-  });
 }

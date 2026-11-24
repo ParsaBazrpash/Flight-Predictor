@@ -8,8 +8,10 @@ import type {
   FlightSearchResponse,
   PredictResponse,
 } from "@/lib/contracts";
+import { formatDfwTime } from "@/lib/format";
 import { formatPercent, riskBand } from "@/lib/risk";
 import { SERVICE_AREA } from "@/lib/service-area";
+import { GivenInputs, ModelInputList } from "@/components/model-inputs";
 import { WeatherPanel } from "@/components/weather-panel";
 import { TempModelTest } from "@/components/temp-model-test"; // TEMP-MODEL-TEST
 
@@ -356,6 +358,12 @@ function RiskSummary({
   const confidence = prediction?.explanation.confidence;
   const hasExplanation =
     confidence !== undefined || factors.length > 0;
+  // Only what the model was given: a blank input played no part.
+  const given =
+    prediction?.inputs &&
+    Object.fromEntries(
+      Object.entries(prediction.inputs).filter(([, value]) => value !== null),
+    );
 
   return (
     <section className="mt-6 overflow-hidden rounded-[--radius] border border-border-hairline bg-surface shadow-card">
@@ -371,7 +379,10 @@ function RiskSummary({
           <h2 className="text-sm font-semibold">Delay probability</h2>
           <p className="mt-1 text-sm text-ink-secondary">
             {flight
-              ? `${flight.flightNumber} · ${flight.origin} → ${flight.destination}`
+              ? `${flight.flightNumber} · ${flight.origin} → ${flight.destination}, ${formatDfwTime(
+                  flight.scheduledDeparture,
+                  { minute: "2-digit" },
+                )}`
               : "Select a flight to calculate it."}
           </p>
           <div className="mt-6">
@@ -383,11 +394,18 @@ function RiskSummary({
           </div>
         </div>
 
-        <div className="p-6">
+        <div className="space-y-6 p-6">
+          {prediction && hasExplanation && (
+            <Explanation confidence={confidence} factors={factors} />
+          )}
           {prediction ? (
-            hasExplanation ? (
-              <Explanation confidence={confidence} factors={factors} />
-            ) : (
+            given ? (
+              <GivenInputs
+                inputs={given}
+                reading={prediction.weatherReading}
+                flight={flight}
+              />
+            ) : hasExplanation ? null : (
               <p className="text-sm text-ink-secondary">
                 The model returned a delay probability without a confidence score
                 or contributing factors.
@@ -404,6 +422,15 @@ function RiskSummary({
           )}
         </div>
       </div>
+
+      {given && (
+        <details className="border-t border-border-hairline px-6 py-4">
+          <summary className="cursor-pointer text-sm font-semibold">
+            All model values ({Object.keys(given).length})
+          </summary>
+          <ModelInputList inputs={given} className="md:grid md:grid-cols-2 md:gap-x-10" />
+        </details>
+      )}
 
       {prediction && (
         <p className="border-t border-border-hairline px-6 py-3 text-xs text-ink-muted">
@@ -496,7 +523,7 @@ function RiskValue({ probability }: { probability: number }) {
           className="size-2.5 rounded-full"
           style={{ background: `var(${band.cssVar})` }}
         />
-        {band.label}
+        {band.label} · chance of departing 15+ minutes late
       </p>
       <div
         className="mt-5 h-2 overflow-hidden rounded-full"

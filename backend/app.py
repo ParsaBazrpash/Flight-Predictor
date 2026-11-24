@@ -18,7 +18,6 @@ from werkzeug.exceptions import HTTPException
 from features import (
     CATEGORICAL_FEATURES,
     FEATURES,
-    ForecastOutOfRange,
     InvalidInput,
     build_model_input,
 )
@@ -69,8 +68,6 @@ def create_app(predict=delay_probability) -> Flask:
             model_input = build_model_input(body)
         except InvalidInput as cause:
             return _fail("VALIDATION_ERROR", str(cause), 400)
-        except ForecastOutOfRange as cause:
-            return _fail("FORECAST_OUT_OF_RANGE", str(cause), 404)
 
         try:
             probability = predict(model_input.features)
