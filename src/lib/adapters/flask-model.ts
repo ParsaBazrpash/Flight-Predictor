@@ -19,17 +19,12 @@ import { dfwDate, scheduleCounts, type ScheduleCounts } from "../schedule-counts
 import { fetchWithRetry } from "./fetch-with-retry";
 
 /** The only origin the model was trained on. */
-export const MODEL_ORIGIN = "DFW";
+const MODEL_ORIGIN = "DFW";
 /** Listing a day costs 4 of the 400 monthly AeroDataBox units, so keep it an hour. */
 const LISTING_TTL_MS = 60 * 60 * 1000;
 
-export type ModelFlight = Pick<
-  Flight,
-  "flightNumber" | "origin" | "destination" | "scheduledDeparture" | "scheduledArrival"
->;
-
-export interface ModelInput {
-  flight: ModelFlight;
+interface ModelRequest {
+  flight: Flight;
   /** Null when unknown. The model then scores the flight without it. */
   schedule: ScheduleCounts | null;
   /** WeatherAPI's forecast.json, unmodified, or null. */
@@ -44,12 +39,8 @@ const ModelResult = z.object({
   weatherReading: WeatherReading.nullable(),
   features: ModelInputs,
 });
-export type ModelResult = z.infer<typeof ModelResult>;
 
-export async function requestModel(
-  baseUrl: string,
-  { flight, schedule, weather }: ModelInput,
-): Promise<ModelResult> {
+async function requestModel(baseUrl: string, { flight, schedule, weather }: ModelRequest) {
   const res = await fetchWithRetry(new URL("predict", baseUrl).href, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -70,7 +61,7 @@ export async function requestModel(
 }
 
 /** Every departure from the model's origin on a local date. */
-export type DayListings = (date: string) => Promise<Flight[]>;
+type DayListings = (date: string) => Promise<Flight[]>;
 
 /** Per instance and best-effort on serverless; protects the AeroDataBox quota. */
 export function createDayListings(flights: FlightRepository): DayListings {

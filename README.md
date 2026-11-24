@@ -39,7 +39,6 @@ On Vercel the two deploy as one project with Flask kept private; see `vercel.jso
 | `backend/` | UC2 | **Real.** Flask service hosting the trained delay model. Answers `/api/predict`. The model installer and the tests live outside this repo, in `../model-training/`. |
 | `src/lib/schedule-counts.ts` | UC2 | **Real.** What the model needs from the day's schedule, from a flight listing. |
 | `src/lib/adapters/flask-model.ts` | UC2 | **Real.** Delay predictions from the Flask service. Each departure date's listing costs up to 4 of 400 monthly AeroDataBox units, cached an hour per instance. Gives no cancellation or diversion probability, confidence or factors, so those stay absent. |
-| `TEMP-MODEL-TEST` | UC2 | **Temporary.** Test panel on the home page: sample or live data → Flask → model. To remove, delete `src/components/temp-model-test.tsx`, `src/app/api/temp-model-test/`, `src/lib/adapters/flask-model-test.ts` and `flask-model-test.sample.json` beside it, then the tagged lines in `page.tsx` and `services.ts`. |
 
 Not started: UC5 (conversational assistant).
 

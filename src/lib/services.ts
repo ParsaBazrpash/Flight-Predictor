@@ -5,7 +5,6 @@
  */
 import { createAeroDataBoxFlights } from "./adapters/aerodatabox";
 import { createDayListings, createFlaskModel } from "./adapters/flask-model";
-import { createFlaskModelTest } from "./adapters/flask-model-test"; // TEMP-MODEL-TEST
 import { createWeatherApi } from "./adapters/weatherapi";
 import {
   mockFlights,
@@ -56,9 +55,3 @@ const dayListings = createDayListings(flights);
 export const predictions: PredictionService = aeroDataBoxKey
   ? createFlaskModel(modelUrl, dayListings, weatherApi)
   : mockPredictions;
-
-// TEMP-MODEL-TEST — the temporary test panel. Shares the listings above, and their quota.
-export const modelTest = createFlaskModelTest(
-  modelUrl,
-  aeroDataBoxKey && weatherApi ? { dayListings, weather: weatherApi } : undefined,
-);
