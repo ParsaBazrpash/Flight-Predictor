@@ -104,7 +104,8 @@ export const mockPredictions: PredictionService = {
 };
 
 export const mockHistory: HistoryRepository = {
-  async aggregate(_criteria: HistoryRequest): Promise<HistoryResponse> {
+  async aggregate(criteria: HistoryRequest): Promise<HistoryResponse> {
+    void criteria;
     return {
       sampleSize: 1284,
       delayFrequency: 0.34,

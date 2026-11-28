@@ -298,7 +298,7 @@ export const AssistantRequest = z
   .object({
     messages: z.array(AssistantTurn).min(1).max(ASSISTANT_LIMITS.turns),
   })
-  .refine((v) => v.messages[0].role === "user", {
+  .refine((v) => v.messages[0]?.role === "user", {
     message: "The conversation must start with a question",
   })
   .refine((v) => v.messages.at(-1)?.role === "user", {

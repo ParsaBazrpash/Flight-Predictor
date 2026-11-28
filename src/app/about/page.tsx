@@ -46,7 +46,7 @@ export default function AboutPage() {
                     Select a flight from the matching search results.
                    </li>
                    <li>
-                    Click "Predict" to request a flight delay prediction.
+                    {'Click "Predict" to request a flight delay prediction.'}
                    </li>
                    <li>
                     View the estimated delay probability, risk level, and
