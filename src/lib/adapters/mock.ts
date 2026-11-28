@@ -20,6 +20,7 @@ import type {
   PredictionLog,
   PredictionService,
 } from "../ports";
+import { dfwDate } from "../schedule-counts";
 
 const DAY = 24 * 60 * 60 * 1000;
 const at = (offsetMs: number) => new Date(Date.now() + offsetMs).toISOString();
@@ -65,7 +66,8 @@ export const mockFlights: FlightRepository = {
         (!c.flightNumber || f.flightNumber === c.flightNumber) &&
         (!c.origin || f.origin === c.origin) &&
         (!c.destination || f.destination === c.destination) &&
-        (!c.date || f.scheduledDeparture.startsWith(c.date)),
+        // Dates are local Dallas dates, as the real provider and the UI use them.
+        (!c.date || dfwDate(f.scheduledDeparture) === c.date),
     );
   },
   async findById(id) {

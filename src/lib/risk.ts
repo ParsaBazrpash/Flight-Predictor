@@ -27,8 +27,13 @@ const BANDS: Record<RiskLevel, RiskBand> = {
   high: { level: "high", label: "High", cssVar: "--risk-high" },
 };
 
-/** Maps a probability in [0,1] to a severity band. */
+/**
+ * Maps a probability in [0,1] to a severity band. Bands are read from the whole
+ * percentage shown beside them, so a 39.9% shown as "40%" is never labelled
+ * differently from another "40%".
+ */
 export function riskBand(probability: number): RiskBand {
+  probability = Math.round(probability * 100) / 100;
   if (probability < 0.2) return BANDS.low;
   if (probability < 0.4) return BANDS.moderate;
   if (probability < 0.65) return BANDS.elevated;
