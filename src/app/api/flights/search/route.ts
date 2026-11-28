@@ -1,11 +1,15 @@
 /** Flight Search & Selection. */
 import { NextResponse } from "next/server";
 import { FlightSearchRequest } from "@/lib/contracts";
-import { fail, parseBody, upstreamFailure } from "@/lib/http";
+import { fail, parseBody, rateLimited, upstreamFailure } from "@/lib/http";
+import { POLICIES } from "@/lib/rate-limit";
 import { UnsupportedSearchError } from "@/lib/ports";
 import { flights } from "@/lib/services";
 
 export async function POST(request: Request) {
+  const limited = rateLimited(request, POLICIES.flights);
+  if (limited) return limited;
+
   const parsed = await parseBody(request, FlightSearchRequest);
   if (!parsed.ok) return parsed.response;
 

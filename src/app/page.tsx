@@ -3,6 +3,7 @@
 
 import { CalendarDays, Plane, PlaneLanding, PlaneTakeoff, Search } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useLookup, type LookupState } from "@/components/lookup-state";
 import type {
   Flight,
   FlightSearchResponse,
@@ -13,25 +14,25 @@ import { formatPercent, riskBand } from "@/lib/risk";
 import { SERVICE_AREA } from "@/lib/service-area";
 import { GivenInputs, ModelInputList } from "@/components/model-inputs";
 import { WeatherPanel } from "@/components/weather-panel";
-
-type Phase = "idle" | "loading" | "done";
-
 export default function Home() {
-  const [flightNumber, setFlightNumber] = useState("");
-  const [destination, setDestination] = useState("");
-  const [date, setDate] = useState("");
+  // Held above the page, so switching pages keeps the lookup (lookup-state.tsx).
+  const { state, update, nextRequest, isCurrent } = useLookup();
+  const { flightNumber, destination, date, phase, results, selected, error } = state;
+  const setFlightNumber = (flightNumber: string) => update({ flightNumber });
+  const setDestination = (destination: string) => update({ destination });
+  const setDate = (date: string) => update({ date });
+  const setPhase = (phase: LookupState["phase"]) => update({ phase });
+  const setResults = (results: Flight[]) => update({ results });
+  const setSelected = (selected: PredictResponse | null) => update({ selected });
+  const setError = (error: string | null) => update({ error });
 
-  const [phase, setPhase] = useState<Phase>("idle");
-  const [results, setResults] = useState<Flight[]>([]);
-  const [selected, setSelected] = useState<PredictResponse | null>(null);
   const [predictingId, setPredictingId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const requestId = useRef(0);
   const summaryRef = useRef<HTMLDivElement>(null);
+
 
   async function search(event: FormEvent) {
     event.preventDefault();
-    const id = ++requestId.current;
+    const id = nextRequest();
     setPhase("loading");
     setError(null);
     setSelected(null);
@@ -49,7 +50,7 @@ export default function Home() {
       body: JSON.stringify(body),
     });
     const json = await res.json();
-    if (id !== requestId.current) return;
+    if (!isCurrent(id)) return;
 
     if (!res.ok) {
       setError(json.error?.message ?? "Search failed.");
@@ -61,7 +62,7 @@ export default function Home() {
   }
 
   async function predict(flightId: string) {
-    const id = ++requestId.current;
+    const id = nextRequest();
     setError(null);
     setPredictingId(flightId);
     const res = await fetch("/api/predict", {
@@ -70,7 +71,7 @@ export default function Home() {
       body: JSON.stringify({ flightId }),
     });
     const json = await res.json();
-    if (id !== requestId.current) return;
+    if (!isCurrent(id)) return;
 
     setPredictingId(null);
     if (!res.ok) {

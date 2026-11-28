@@ -4,6 +4,7 @@
  * Swapping the mocks for real providers happens here and nowhere else.
  */
 import { createAeroDataBoxFlights } from "./adapters/aerodatabox";
+import { createAnthropicAssistant, createAnthropicGuard } from "./adapters/anthropic-assistant";
 import { createDayListings, createFlaskModel } from "./adapters/flask-model";
 import { createWeatherApi } from "./adapters/weatherapi";
 import {
@@ -15,6 +16,8 @@ import {
 import { restrictOrigins } from "./restrict-origins";
 import { SERVICE_AREA } from "./service-area";
 import type {
+  AssistantGuard,
+  AssistantModel,
   FlightRepository,
   HistoryRepository,
   PredictionLog,
@@ -55,3 +58,14 @@ const dayListings = createDayListings(flights);
 export const predictions: PredictionService = aeroDataBoxKey
   ? createFlaskModel(modelUrl, dayListings, weatherApi)
   : mockPredictions;
+
+// The UC5 assistant's model. Without a key there is none, and the assistant shows
+// its "unavailable, use search" fallback, as it would during an outage.
+const anthropicKey = process.env.ANTHROPIC_API_KEY;
+export const assistant: AssistantModel | null = anthropicKey
+  ? createAnthropicAssistant(anthropicKey)
+  : null;
+// Screens every question before the assistant sees it. No guard, no assistant.
+export const assistantGuard: AssistantGuard | null = anthropicKey
+  ? createAnthropicGuard(anthropicKey)
+  : null;

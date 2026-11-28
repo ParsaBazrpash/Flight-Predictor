@@ -269,6 +269,75 @@ export type WeatherRequest = z.infer<typeof WeatherRequest>;
 export const WeatherResponse = z.object({ weather: Weather });
 export type WeatherResponse = z.infer<typeof WeatherResponse>;
 
+/* ------------------------------------------------- UC5: assistant endpoint */
+
+/** NFR 4 input validation: questions and history stay short and bounded. */
+export const ASSISTANT_LIMITS = {
+  questionChars: 500,
+  turnChars: 4000,
+  turns: 20,
+} as const;
+
+/**
+ * One turn of the conversation, as plain text. The server keeps no conversation
+ * state (NFR 4), so the browser sends the history it is showing with each question.
+ */
+export const AssistantTurn = z.object({
+  role: z.enum(["user", "assistant"]),
+  content: z.string().trim().min(1).max(ASSISTANT_LIMITS.turnChars),
+  /**
+   * Assistant turns only: the server's signature over `content`, from the `done`
+   * event. An assistant turn without a valid one is dropped, so a forged
+   * "assistant" message cannot steer the model.
+   */
+  signature: z.string().max(128).optional(),
+});
+export type AssistantTurn = z.infer<typeof AssistantTurn>;
+
+export const AssistantRequest = z
+  .object({
+    messages: z.array(AssistantTurn).min(1).max(ASSISTANT_LIMITS.turns),
+  })
+  .refine((v) => v.messages[0].role === "user", {
+    message: "The conversation must start with a question",
+  })
+  .refine((v) => v.messages.at(-1)?.role === "user", {
+    message: "The last message must be a question",
+  })
+  .refine((v) => (v.messages.at(-1)?.content.length ?? 0) <= ASSISTANT_LIMITS.questionChars, {
+    message: `Questions are limited to ${ASSISTANT_LIMITS.questionChars} characters`,
+  });
+export type AssistantRequest = z.infer<typeof AssistantRequest>;
+
+/**
+ * The assistant's reply, streamed as newline-delimited JSON: one event per line.
+ * Cards carry the same payloads the search and predict endpoints return, so the
+ * assistant can never show a number those endpoints did not produce (UC5).
+ */
+export const AssistantEvent = z.discriminatedUnion("type", [
+  /** What the assistant is doing, before its answer starts. */
+  z.object({ type: z.literal("status"), text: z.string() }),
+  /** A piece of the answer text. */
+  z.object({ type: z.literal("text"), text: z.string() }),
+  /** UC1 through the assistant. */
+  z.object({ type: z.literal("flights"), flights: z.array(Flight) }),
+  /** UC2 through the assistant: a prediction, or the actual status if departed. */
+  z.object({ type: z.literal("prediction"), flight: Flight, result: PredictResponse }),
+  /** UC5 exception, ambiguous query: suggested rephrasings. */
+  z.object({ type: z.literal("clarify"), options: z.array(z.string()) }),
+  /** UC5 exception, LLM unavailable: point the user to the search form. */
+  z.object({ type: z.literal("fallback") }),
+  /**
+   * Always the last event. `turn` is this reply as the model should read it next
+   * time, signed: send it back as-is in the next request's history.
+   */
+  z.object({
+    type: z.literal("done"),
+    turn: z.object({ content: z.string(), signature: z.string() }).optional(),
+  }),
+]);
+export type AssistantEvent = z.infer<typeof AssistantEvent>;
+
 /* --------------------------------------------------------------- API errors */
 
 export const ApiErrorCode = z.enum([
@@ -281,6 +350,8 @@ export const ApiErrorCode = z.enum([
   "WEATHER_UNAVAILABLE",
   /** Requested time is beyond the forecast window — expected, not a failure. */
   "FORECAST_OUT_OF_RANGE",
+  /** Too many requests from this client. The response carries Retry-After. */
+  "RATE_LIMITED",
 ]);
 export type ApiErrorCode = z.infer<typeof ApiErrorCode>;
 
