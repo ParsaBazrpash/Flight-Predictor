@@ -16,7 +16,7 @@ import {
   type ReactNode,
 } from "react";
 import { ClarifyChips, FallbackCard, FlightsCard, PredictionCard } from "./chat-blocks";
-import { ASSISTANT_LIMITS } from "@/lib/contracts";
+import { ASSISTANT_LIMITS, type Flight, type PredictResponse } from "@/lib/contracts";
 import type { ChatMessage, ChatVariant } from "./types";
 import { useAssistantChat } from "./use-assistant-chat";
 
@@ -31,16 +31,25 @@ const SUGGESTIONS = [
   "Why would a flight get a high delay risk?",
 ];
 
+/** Opens an estimate's full details beside the chat. `auto` when the chat did it unasked. */
+export type ShowPrediction = (
+  flight: Flight,
+  result: PredictResponse,
+  options: { auto: boolean },
+) => void;
+
 export function AssistantChat({
   variant,
   onClose,
   onUseSearch,
+  onShowPrediction,
   autoFocus = false,
   headerExtra,
 }: {
   variant: ChatVariant;
   onClose?: () => void;
   onUseSearch?: () => void;
+  onShowPrediction?: ShowPrediction;
   autoFocus?: boolean;
   headerExtra?: ReactNode;
 }) {
@@ -54,6 +63,21 @@ export function AssistantChat({
   useEffect(() => {
     if (autoFocus) inputRef.current?.focus();
   }, [autoFocus]);
+
+  // A reply about one specific flight opens its full details beside the chat. A
+  // reply comparing several leaves the choice to the user ("Show details").
+  const shownRef = useRef(new Set<string>());
+  useEffect(() => {
+    const last = chat.messages.at(-1);
+    if (!onShowPrediction || last?.role !== "assistant" || last.streaming) return;
+    if (shownRef.current.has(last.id)) return;
+    shownRef.current.add(last.id);
+    const predictions = last.blocks.filter((b) => b.type === "prediction");
+    if (predictions.length === 1) {
+      const [p] = predictions;
+      onShowPrediction(p.flight, p.result, { auto: true });
+    }
+  }, [chat.messages, onShowPrediction]);
 
   // Keep the newest content in view while the reply streams in.
   useEffect(() => {
@@ -136,6 +160,7 @@ export function AssistantChat({
                   onPick={pick}
                   busy={chat.busy}
                   onUseSearch={onUseSearch}
+                  onShowPrediction={onShowPrediction}
                 />
               ))}
               {chat.status && <Thinking status={chat.status} />}
@@ -247,12 +272,14 @@ function Message({
   onPick,
   busy,
   onUseSearch,
+  onShowPrediction,
 }: {
   message: ChatMessage;
   variant: ChatVariant;
   onPick: (p: string) => void;
   busy: boolean;
   onUseSearch?: () => void;
+  onShowPrediction?: ShowPrediction;
 }) {
   if (message.role === "user") {
     const text = message.blocks.find((b) => b.type === "text");
@@ -290,7 +317,17 @@ function Message({
             case "flights":
               return <FlightsCard key={i} flights={b.flights} onPick={onPick} disabled={busy} />;
             case "prediction":
-              return <PredictionCard key={i} flight={b.flight} result={b.result} />;
+              return (
+                <PredictionCard
+                  key={i}
+                  flight={b.flight}
+                  result={b.result}
+                  onShow={
+                    onShowPrediction &&
+                    (() => onShowPrediction(b.flight, b.result, { auto: false }))
+                  }
+                />
+              );
             case "clarify":
               return <ClarifyChips key={i} options={b.options} onPick={onPick} disabled={busy} />;
             case "fallback":

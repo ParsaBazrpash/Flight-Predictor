@@ -6,7 +6,7 @@
  * Every card shows only what the backend contract returns. Severity colour is
  * always paired with its label and percentage (design system rule).
  */
-import { ArrowRight, CloudOff, Search } from "lucide-react";
+import { ArrowRight, CloudOff, PanelLeft, Search } from "lucide-react";
 import Link from "next/link";
 import type { Flight, PredictResponse } from "@/lib/contracts";
 import { formatDfwTime } from "@/lib/format";
@@ -80,7 +80,27 @@ export function FlightsCard({
   );
 }
 
-export function PredictionCard({ flight, result }: { flight: Flight; result: PredictResponse }) {
+export function PredictionCard({
+  flight,
+  result,
+  onShow,
+}: {
+  flight: Flight;
+  result: PredictResponse;
+  /** Opens the full details in the main view, when there is one. */
+  onShow?: () => void;
+}) {
+  const showButton = onShow && (
+    <button
+      type="button"
+      onClick={onShow}
+      className="flex w-full items-center gap-1.5 border-t border-border-hairline px-4 py-2.5 text-left text-xs font-medium text-ink-primary transition-colors hover:bg-accent-soft"
+    >
+      <PanelLeft className="size-3.5" aria-hidden="true" />
+      Show full details
+    </button>
+  );
+
   const route = (
     <p className="text-xs text-ink-secondary">
       <span className="font-medium text-ink-primary">{flight.flightNumber}</span>
@@ -105,6 +125,7 @@ export function PredictionCard({ flight, result }: { flight: Flight; result: Pre
             Left {result.actualDelayMinutes} min after schedule
           </p>
         )}
+        {showButton && <div className="-mx-4 mt-4 -mb-4">{showButton}</div>}
       </div>
     );
   }
@@ -157,6 +178,7 @@ export function PredictionCard({ flight, result }: { flight: Flight; result: Pre
           Confidence and contributing factors aren&apos;t available for this prediction.
         </p>
       )}
+      {showButton}
     </div>
   );
 }

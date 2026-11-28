@@ -1,26 +1,37 @@
 "use client";
 
 /**
- * Layout prototypes for the UC5 assistant. Each one mounts the same
- * <AssistantChat>; only placement and entry point differ.
+ * The UC5 assistant, docked as a side panel beside the page (the layout the team
+ * chose from the three prototypes). On wide screens the page shifts left so both
+ * stay usable; on narrow ones the panel covers the page.
  *
- * The chat stays mounted while hidden so closing and reopening keeps the
+ * The chat stays mounted while hidden, so closing and reopening keeps the
  * conversation for the current visit (it is never persisted).
  */
-import { MessageCircle, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { MessageCircle } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useLookup } from "@/components/lookup-state";
+import type { Flight, PredictResponse } from "@/lib/contracts";
 import { AssistantChat } from "./assistant-chat";
 
-/** Shared: close the chat and hand the user to the standard search form. */
+/** Tailwind's `lg`: from here the page and the panel sit side by side. */
+const SIDE_BY_SIDE = "(min-width: 1024px)";
+
+/** Hand the user to the standard search form, on the home page. */
 function focusSearchForm() {
   const input = document.getElementById("flight-number");
   input?.scrollIntoView({ behavior: "smooth", block: "center" });
   (input as HTMLInputElement | null)?.focus({ preventScroll: true });
 }
 
-function useOverlay() {
+/** Mounted in the root layout, so the conversation survives moving between pages. */
+export function SidePanelAssistant({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const { showFlight } = useLookup();
+  const pathname = usePathname();
+  const router = useRouter();
 
   const close = useCallback(() => {
     setOpen(false);
@@ -34,24 +45,17 @@ function useOverlay() {
     return () => window.removeEventListener("keydown", onKey);
   }, [open, close]);
 
-  return { open, setOpen, close, triggerRef };
-}
-
-/* ------------------------------------------------------- A: full page */
-
-export function FullPageAssistant() {
-  return (
-    <div className="flex h-[calc(100dvh-4rem)] min-h-[28rem] flex-col">
-      <AssistantChat variant="page" autoFocus />
-    </div>
+  const showPrediction = useCallback(
+    (flight: Flight, result: PredictResponse, { auto }: { auto: boolean }) => {
+      // The lookup is updated wherever the user is, ready for the home page.
+      showFlight(flight, result);
+      if (auto) return;
+      // Asked for from a card: take the user to it.
+      if (pathname !== "/") router.push("/");
+      if (!window.matchMedia(SIDE_BY_SIDE).matches) setOpen(false);
+    },
+    [showFlight, pathname, router],
   );
-}
-
-/* ------------------------------------------------------- B: side panel */
-
-/** Docked panel: on wide screens the page shifts left so both stay usable. */
-export function SidePanelAssistant({ children }: { children: React.ReactNode }) {
-  const { open, setOpen, close, triggerRef } = useOverlay();
 
   return (
     <>
@@ -92,64 +96,12 @@ export function SidePanelAssistant({ children }: { children: React.ReactNode }) 
           onClose={close}
           onUseSearch={() => {
             setOpen(false);
-            focusSearchForm();
+            if (pathname === "/") focusSearchForm();
+            else router.push("/");
           }}
+          onShowPrediction={showPrediction}
         />
       </aside>
     </>
   );
 }
-
-/* ------------------------------------------------------- C: floating */
-
-export function FloatingAssistant({ children }: { children: React.ReactNode }) {
-  const { open, setOpen, close, triggerRef } = useOverlay();
-
-  return (
-    <>
-      {children}
-
-      <div
-        id="assistant-popover"
-        role="dialog"
-        aria-label="Flight assistant"
-        inert={!open}
-        className={`fixed inset-0 z-40 origin-bottom-right overflow-hidden bg-surface transition-[opacity,transform] duration-150 motion-reduce:transition-none sm:inset-auto sm:right-6 sm:bottom-24 sm:h-[min(38rem,calc(100dvh-8rem))] sm:w-[24rem] sm:rounded-(--radius) sm:border sm:border-border-hairline sm:shadow-card ${
-          open ? "scale-100 opacity-100" : "pointer-events-none scale-95 opacity-0"
-        }`}
-      >
-        <AssistantChat
-          variant="popover"
-          autoFocus={open}
-          onClose={close}
-          onUseSearch={() => {
-            setOpen(false);
-            focusSearchForm();
-          }}
-        />
-      </div>
-
-      <button
-        ref={triggerRef}
-        type="button"
-        onClick={() => (open ? close() : setOpen(true))}
-        aria-expanded={open}
-        aria-controls="assistant-popover"
-        aria-label={open ? "Close assistant" : "Ask the flight assistant"}
-        className={`fixed right-6 bottom-6 z-50 h-14 items-center gap-2 rounded-full bg-accent px-5 text-sm font-medium text-accent-ink shadow-card transition hover:brightness-110 ${
-          open ? "hidden sm:flex" : "flex"
-        }`}
-      >
-        {open ? (
-          <X className="size-5" aria-hidden="true" />
-        ) : (
-          <>
-            <MessageCircle className="size-5" aria-hidden="true" />
-            <span>Ask about a flight</span>
-          </>
-        )}
-      </button>
-    </>
-  );
-}
-

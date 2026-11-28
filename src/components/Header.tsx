@@ -4,7 +4,7 @@ import Link from "next/link";
 
 export default function Header() {
   return (
-    <header className="bg-accent text-accent-ink">
+    <header className="sticky top-0 z-50 bg-accent text-accent-ink">
       <div className="mx-auto flex h-16 w-full max-w-5xl items-center justify-between gap-3 px-4 sm:px-6">
 
         <Link href="/" className="flex items-center gap-3">
