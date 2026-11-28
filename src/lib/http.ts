@@ -8,9 +8,22 @@
 import { NextResponse } from "next/server";
 import type { z } from "zod";
 import type { ApiErrorCode } from "./contracts";
+import { checkRate, type RatePolicy } from "./rate-limit";
 
 export function fail(code: ApiErrorCode, message: string, status: number) {
   return NextResponse.json({ error: { code, message } }, { status });
+}
+
+/**
+ * Counts the request against `policy`. Returns a ready-to-return 429 when the
+ * client is over its limit, or null to carry on.
+ */
+export function rateLimited(request: Request, policy: RatePolicy) {
+  const result = checkRate(request, policy);
+  if (result.ok) return null;
+  const response = fail("RATE_LIMITED", result.message, 429);
+  response.headers.set("Retry-After", String(result.retryAfterSeconds));
+  return response;
 }
 
 /**

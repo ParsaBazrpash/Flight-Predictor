@@ -16,12 +16,20 @@ import {
   type ReactNode,
 } from "react";
 import { ClarifyChips, FallbackCard, FlightsCard, PredictionCard } from "./chat-blocks";
-import { DEMO_PROMPTS, SUGGESTIONS } from "./mock-assistant";
+import { ASSISTANT_LIMITS } from "@/lib/contracts";
 import type { ChatMessage, ChatVariant } from "./types";
-import { useMockChat } from "./use-mock-chat";
+import { useAssistantChat } from "./use-assistant-chat";
 
 /** NFR 4 input validation — keep questions short and bounded. */
-const MAX_LENGTH = 500;
+const MAX_LENGTH = ASSISTANT_LIMITS.questionChars;
+
+/** Starter prompts — each one walks a different UC5 path. */
+const SUGGESTIONS = [
+  "Show flights from DFW to Denver tomorrow",
+  "Will my flight to Chicago tomorrow morning be late?",
+  "Can you predict cancellations?",
+  "Why would a flight get a high delay risk?",
+];
 
 export function AssistantChat({
   variant,
@@ -36,7 +44,7 @@ export function AssistantChat({
   autoFocus?: boolean;
   headerExtra?: ReactNode;
 }) {
-  const chat = useMockChat();
+  const chat = useAssistantChat();
   const [draft, setDraft] = useState("");
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -51,7 +59,7 @@ export function AssistantChat({
   useEffect(() => {
     const el = scrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [chat.messages, chat.thinking]);
+  }, [chat.messages, chat.status]);
 
   function submit(event?: FormEvent) {
     event?.preventDefault();
@@ -91,7 +99,7 @@ export function AssistantChat({
             <h2 id={titleId} className="truncate text-sm font-semibold leading-tight">
               Flight assistant
             </h2>
-            <p className="truncate text-xs text-ink-muted">Prototype · mock data</p>
+            <p className="truncate text-xs text-ink-muted">AI assistant · can make mistakes</p>
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1">
@@ -130,7 +138,7 @@ export function AssistantChat({
                   onUseSearch={onUseSearch}
                 />
               ))}
-              {chat.thinking && <Thinking />}
+              {chat.status && <Thinking status={chat.status} />}
             </div>
           )}
         </div>
@@ -224,24 +232,9 @@ function Welcome({ compact, onPick }: { compact: boolean; onPick: (p: string) =>
         ))}
       </div>
 
-      <div className="mt-6">
-        <p className="text-xs font-medium text-ink-muted">Demo: exception states</p>
-        <div className="mt-2 flex flex-wrap gap-2">
-          {DEMO_PROMPTS.map((s) => (
-            <button
-              key={s}
-              type="button"
-              onClick={() => onPick(s)}
-              className="rounded-full border border-dashed border-border-hairline px-3 py-1.5 text-xs text-ink-secondary transition-colors hover:bg-accent-soft"
-            >
-              {s}
-            </button>
-          ))}
-        </div>
-      </div>
 
       <p className="mt-6 text-xs text-ink-muted">
-        Not available yet: cancellation, diversion and delay-length predictions, or reasons for an
+        Not available: cancellation, diversion and delay-length predictions, or reasons for an
         individual estimate.
       </p>
     </div>
@@ -284,7 +277,7 @@ function Message({
           switch (b.type) {
             case "text":
               return (
-                <p key={i} className="pt-1 text-sm leading-relaxed text-ink-primary">
+                <p key={i} className="pt-1 text-sm leading-relaxed whitespace-pre-line text-ink-primary">
                   {b.text}
                   {message.streaming && (
                     <span
@@ -309,9 +302,9 @@ function Message({
   );
 }
 
-function Thinking() {
+function Thinking({ status }: { status: string }) {
   return (
-    <div className="flex items-center gap-2.5" aria-label="Assistant is looking that up">
+    <div className="flex items-center gap-2.5" aria-label={status}>
       <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-field text-ink-secondary">
         <Bot className="size-3.5" aria-hidden="true" />
       </span>
@@ -324,7 +317,7 @@ function Thinking() {
           />
         ))}
       </span>
-      <span className="text-xs text-ink-muted">Looking that up…</span>
+      <span className="text-xs text-ink-muted">{status}</span>
     </div>
   );
 }

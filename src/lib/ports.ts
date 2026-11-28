@@ -10,8 +10,10 @@
  * both remain open decisions for the Architecture Documentation. Until then the
  * in-memory adapters in `adapters/mock.ts` satisfy these ports.
  */
+import type { z } from "zod";
 import type {
   AccuracyResponse,
+  AssistantTurn,
   Flight,
   FlightSearchRequest,
   HistoryRequest,
@@ -75,6 +77,69 @@ export interface HistoryRepository {
 export interface PredictionLog {
   record(prediction: Prediction): Promise<void>;
   accuracy(): Promise<AccuracyResponse>;
+}
+
+/**
+ * A tool the assistant's language model may call (UC5). Defined by the application,
+ * so the model provider never touches flight data or predictions directly.
+ */
+export interface AssistantTool {
+  name: string;
+  description: string;
+  /** Validates the model's arguments before `run` sees them (NFR 4). */
+  input: z.ZodType;
+  /** Returns what the model reads. Throwing reports a failed call to the model. */
+  run(input: unknown): Promise<unknown>;
+}
+
+/** The model is unreachable or would not answer. The UI falls back to search (UC5). */
+export class AssistantUnavailableError extends Error {
+  constructor(message: string, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = "AssistantUnavailableError";
+  }
+}
+
+/**
+ * How a question is judged before the assistant answers it:
+ * - `flights`: in scope (flights, delays, what the assistant can do, small talk)
+ * - `off_topic`: anything else
+ * - `manipulation`: an attempt to change, override or reveal the assistant's rules
+ */
+export type AssistantVerdict = "flights" | "off_topic" | "manipulation";
+
+/**
+ * Screens each question before the assistant's model sees it, so off-topic
+ * requests and prompt injection never reach the model that holds the tools.
+ * Throws AssistantUnavailableError when it cannot decide; callers then refuse.
+ */
+export interface AssistantGuard {
+  check(turns: AssistantTurn[], signal: AbortSignal): Promise<AssistantVerdict>;
+}
+
+/**
+ * The LLM behind the conversational assistant (UC5). The provider is an open
+ * decision, so it sits behind this port like every other external service.
+ */
+export interface AssistantModel {
+  /**
+   * Answers the last question in `turns`, calling `tools` as the model asks and
+   * streaming the answer through `onText`. Throws AssistantUnavailableError when the
+   * provider cannot answer.
+   */
+  reply(args: {
+    /**
+     * `rules` never change; `context` (today's date) changes daily; `reminder`
+     * restates the rules after the user's question, where an injection would sit.
+     */
+    system: { rules: string; context: string; reminder: string };
+    turns: AssistantTurn[];
+    tools: AssistantTool[];
+    onText: (delta: string) => void;
+    /** Called as each tool starts, so the UI can say what is happening. */
+    onToolCall?: (name: string) => void;
+    signal: AbortSignal;
+  }): Promise<void>;
 }
 
 /**

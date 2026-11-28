@@ -9,9 +9,15 @@
 import { ArrowRight, CloudOff, Search } from "lucide-react";
 import Link from "next/link";
 import type { Flight, PredictResponse } from "@/lib/contracts";
+import { formatDfwTime } from "@/lib/format";
 import { formatPercent, riskBand } from "@/lib/risk";
-import { promptForFlight } from "./mock-assistant";
 import type { ChatVariant } from "./types";
+
+/** Follow-up sent when the user picks a flight from a results card. */
+function promptForFlight(f: Flight) {
+  const day = formatDfwTime(f.scheduledDeparture, { weekday: "short", hour: undefined, timeZoneName: undefined });
+  return `Check the delay risk for ${f.flightNumber} on ${day}`;
+}
 
 /** Departures the model covers. The search form also offers DAL. */
 const PREDICTABLE_ORIGINS = new Set(["DFW"]);
@@ -61,7 +67,10 @@ export function FlightsCard({
                   <ArrowRight className="size-3.5" aria-hidden="true" />
                 </button>
               ) : (
-                <span className="shrink-0 text-xs text-ink-muted">Not covered</span>
+                // A departed or cancelled flight has a status, not a coverage gap.
+                <span className="shrink-0 text-xs text-ink-muted">
+                  {f.status === "scheduled" ? "Not covered" : label(f.status)}
+                </span>
               )}
             </li>
           );
@@ -135,6 +144,13 @@ export function PredictionCard({ flight, result }: { flight: Flight; result: Pre
           />
         </div>
       </div>
+      {/* The model ran without weather (beyond the 3-day forecast, or WeatherAPI failed). */}
+      {p.weatherReading === undefined && (
+        <p className="border-t border-border-hairline px-4 py-2.5 text-xs text-ink-secondary">
+          No weather forecast was available for this flight, so this estimate is less reliable.
+          Forecasts cover about three days ahead.
+        </p>
+      )}
       {/* UC4 exceptions: say plainly when confidence/factors are absent. */}
       {confidence === undefined && !factors?.length && (
         <p className="border-t border-border-hairline px-4 py-2.5 text-xs text-ink-muted">
@@ -211,12 +227,9 @@ export function FallbackCard({
   );
 }
 
+/** Dallas time, matching what the assistant says. The date too: lists can span weeks. */
 function formatWhen(iso: string) {
-  return new Date(iso).toLocaleString(undefined, {
-    weekday: "short",
-    hour: "numeric",
-    minute: "2-digit",
-  });
+  return formatDfwTime(iso, { minute: "2-digit" });
 }
 
 function label(status: string) {

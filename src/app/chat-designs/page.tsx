@@ -6,8 +6,8 @@ import type { ReactNode } from "react";
 export const metadata: Metadata = { title: "Assistant layout prototypes" };
 
 /**
- * Review page for the three UC5 assistant layouts. Prototype only — not linked
- * from the main navigation. All three share one chat component and mock data.
+ * Review page for the three UC5 assistant layouts. Not linked from the main
+ * navigation until the team picks one. All three share one chat component.
  */
 const DESIGNS: {
   href: string;
@@ -73,8 +73,8 @@ export default function ChatDesigns() {
     <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-8 sm:px-6 sm:py-10">
       <h2 className="text-2xl font-semibold tracking-tight">Assistant layout prototypes</h2>
       <p className="mt-2 max-w-2xl text-sm text-ink-secondary">
-        Three ways to place the conversational assistant (UC5). All three use the same chat and
-        the same mock answers, so compare placement, not content. Nothing here calls an AI service.
+        Three ways to place the conversational assistant (UC5). All three use the same live
+        assistant, so compare placement, not content. Questions are sent to an external AI service.
       </p>
 
       <ul className="mt-8 grid gap-4 md:grid-cols-3">
@@ -121,8 +121,8 @@ export default function ChatDesigns() {
       <section className="mt-8 rounded-(--radius) border border-border-hairline bg-surface p-5 text-sm text-ink-secondary">
         <h3 className="font-semibold text-ink-primary">What to try in each one</h3>
         <ul className="mt-2 list-disc space-y-1 pl-4">
-          <li>The four suggested questions: prediction, flight list, cancellation (not available), departed flight.</li>
-          <li>The demo chips: unclear question, unknown flight, DAL flight (not covered), assistant outage.</li>
+          <li>The four suggested questions: flight list, unclear route, cancellation (not available), reasons (not available).</li>
+          <li>Pick a flight from a list, then ask about &ldquo;the next one&rdquo;. Try an unknown flight number and a DAL departure.</li>
           <li>Stop a reply mid-stream, start a new conversation, and use the keyboard only (Tab, Enter, Esc).</li>
           <li>Resize to phone width: B and C become full-screen.</li>
         </ul>

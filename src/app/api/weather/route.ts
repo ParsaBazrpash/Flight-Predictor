@@ -5,11 +5,15 @@
  */
 import { NextResponse } from "next/server";
 import { WeatherRequest } from "@/lib/contracts";
-import { fail, upstreamFailure } from "@/lib/http";
+import { fail, rateLimited, upstreamFailure } from "@/lib/http";
+import { POLICIES } from "@/lib/rate-limit";
 import { ForecastUnavailableError } from "@/lib/ports";
 import { weather } from "@/lib/services";
 
 export async function GET(request: Request) {
+  const limited = rateLimited(request, POLICIES.general);
+  if (limited) return limited;
+
   const params = new URL(request.url).searchParams;
   const parsed = WeatherRequest.safeParse({
     airport: params.get("airport")?.toUpperCase(),
