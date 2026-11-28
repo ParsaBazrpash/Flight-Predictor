@@ -31,6 +31,17 @@ export class UnsupportedSearchError extends Error {
   }
 }
 
+/**
+ * A flight the prediction service does not cover. A normal outcome, so handlers
+ * return this message rather than reporting a failure.
+ */
+export class FlightNotCoveredError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "FlightNotCoveredError";
+  }
+}
+
 /** Where flights come from — an external schedule/status provider. */
 export interface FlightRepository {
   search(criteria: FlightSearchRequest): Promise<Flight[]>;
@@ -43,6 +54,10 @@ export interface FlightRepository {
  * endpoint and receives a result. It does not know which model gives the answer."
  */
 export interface PredictionService {
+  /**
+   * Predicts with whatever inputs can be had. Throws FlightNotCoveredError for a flight
+   * outside the model's scope, and anything else when it cannot run at all.
+   */
   predict(flight: Flight): Promise<Prediction>;
 }
 
@@ -74,7 +89,7 @@ export class ForecastUnavailableError extends Error {
 }
 
 /**
- * Airport weather — display context, not a model input.
+ * Airport weather for display. The model reads RawForecastSource instead.
  *
  * `at` omitted or near now → current conditions; otherwise the forecast for
  * that hour. Returns null when the provider has no report for the airport,
@@ -83,4 +98,13 @@ export class ForecastUnavailableError extends Error {
  */
 export interface WeatherRepository {
   conditions(airport: string, at?: Date): Promise<Weather | null>;
+}
+
+/**
+ * The provider's unmodified forecast response, for the model service, which reads
+ * the raw condition code that `Weather` reduces to a category. Null when the
+ * provider has no report for the airport.
+ */
+export interface RawForecastSource {
+  forecast(airport: string): Promise<unknown>;
 }

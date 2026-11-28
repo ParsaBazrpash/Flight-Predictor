@@ -112,7 +112,7 @@ export function WeatherPanel({
       </div>
 
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 border-t border-border-hairline px-4 py-2 text-[11px] text-ink-muted">
-        <p>Weather at departure and arrival · context only, not a prediction factor</p>
+        <p>Weather at departure and arrival</p>
         <a
           href="https://www.weatherapi.com/"
           target="_blank"
