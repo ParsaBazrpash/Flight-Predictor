@@ -54,7 +54,8 @@ describe("createFlaskModel", () => {
   });
 
   it("sends schedule counts and returns only what the model returned", async () => {
-    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      void url;
       void init;
       return jsonResponse(modelBody);
     });
@@ -91,7 +92,11 @@ describe("createFlaskModel", () => {
 
   it("still predicts when the schedule and the forecast cannot be loaded", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    const fetchMock = vi.fn(async () => jsonResponse(modelBody));
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      void url;
+      void init;
+      return jsonResponse(modelBody);
+    });
     vi.stubGlobal("fetch", fetchMock);
     const model = createFlaskModel(
       "http://model.test/",

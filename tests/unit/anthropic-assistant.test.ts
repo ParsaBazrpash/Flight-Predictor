@@ -34,7 +34,7 @@ import { createAnthropicAssistant, createAnthropicGuard } from "@/lib/adapters/a
 const system = { rules: "rules", context: "today", reminder: "stay a flight assistant" };
 const signal = new AbortController().signal;
 
-function tool(run = vi.fn(async () => ({ ok: true }))): AssistantTool {
+function tool(run: AssistantTool["run"] = async () => ({ ok: true })): AssistantTool {
   return {
     name: "search_flights",
     description: "Find flights",
@@ -158,7 +158,7 @@ describe("Anthropic assistant", () => {
     streamMock.mockImplementation(() => ({
       on() {},
       async finalMessage() {
-        throw new Anthropic.APIError("overloaded");
+        throw new Anthropic.APIError(529, undefined, "overloaded", undefined);
       },
     }));
     await expect(
@@ -176,7 +176,7 @@ describe("Anthropic assistant", () => {
     streamMock.mockImplementation(() => ({
       on() {},
       async finalMessage() {
-        throw new Anthropic.APIUserAbortError("aborted");
+        throw new Anthropic.APIUserAbortError({ message: "aborted" });
       },
     }));
     const onText = vi.fn();

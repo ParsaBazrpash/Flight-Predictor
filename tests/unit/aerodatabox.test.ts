@@ -30,7 +30,10 @@ afterEach(() => {
 
 describe("AeroDataBox adapter", () => {
   it("maps a flight-number lookup into the contract and caches it", async () => {
-    const fetchMock = vi.fn(async () => jsonResponse([rawFlight()]));
+    const fetchMock = vi.fn(async (url: string) => {
+      void url;
+      return jsonResponse([rawFlight()]);
+    });
     vi.stubGlobal("fetch", fetchMock);
     const flights = createAeroDataBoxFlights("key", { destinationCountries: ["US"] });
 

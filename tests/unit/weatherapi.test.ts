@@ -37,7 +37,10 @@ afterEach(() => {
 
 describe("WeatherAPI adapter", () => {
   it("maps current US conditions and hides a gust that does not exceed the wind", async () => {
-    const fetchMock = vi.fn(async () => jsonResponse(body()));
+    const fetchMock = vi.fn(async (url: string) => {
+      void url;
+      return jsonResponse(body());
+    });
     vi.stubGlobal("fetch", fetchMock);
     const weather = createWeatherApi(KEY);
     const current = await weather.conditions("DFW");
